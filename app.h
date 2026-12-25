@@ -7,7 +7,7 @@
 #include <stdint.h>
 #include "plat.h"
 
-#define APP_NAME "OFFWORLD"
+#define APP_NAME "NETWATCH"
 #define APP_SPLASH_RGB RGB(60, 230, 255)
 #define APP_SPLASH                       /* app_splash: the neon title, not the platform's page */
 #define APP_BLOCK 256u                   /* frames per audio block: 5.8 ms at 44.1 kHz (a drone: no hurry) */
@@ -16,9 +16,8 @@
 #define APP_BATTERY_RAW                  /* plat_battery_raw, plat_battery_charging: the power cell on the screen */
 #define APP_REDRAW                       /* app_redraw: the whole screen again (the mirror lost a part) */
 
-/* the store: the app's settings and the panel calibration (the platform's) */
-enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_NOBJ };
-#define APP_STORE_MAP {0xFC000u, 0xDC000u}
+enum { OBJ_SETTINGS, OBJ_PANEL, OBJ_BLE, OBJ_WIFI, OBJ_NOBJ };
+#define APP_STORE_MAP {0xFC000u, 0xDC000u, 0xDE000u, 0xDA000u}
 
 /* backup and restore over USB: the settings */
 #define APP_BACKUP_OBJS {OBJ_SETTINGS}
@@ -42,4 +41,11 @@ void app_splash(void);
 void app_redraw(void);
 
 #define APP_HOST_EXPECT
+#define APP_HOST_CMD
+int app_host_cmd(const char *what, const char *a, const char *b, const char *c, const char *d);
+#define APP_HOST_MS
+void app_host_ms(void);
 int app_expect(const char *what, int *got);
+#define APP_WIFI_HOOK 1
+struct wifi_ip;
+void app_wifi_attach(struct wifi_ip *ip);

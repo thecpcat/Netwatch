@@ -22,6 +22,8 @@
  * white keys (the black keys rest). */
 #include "fastmath.h"
 #include "engine.h"
+#include "fm1-base/wifi/wifi_ip.h"
+#include "netwatch.h"
 
 #define SET_MAGIC 0x32574F46u            /* "FOW2" (0.4): the settings record; FOW1 (0.1 .. 0.3) is taken over */
 #define NCUE 8
@@ -238,6 +240,90 @@ static void settings_save(void)
 #define PR (PRESETS[set.preset])
 
 static void sound(void);                 /* (after the night: RAIN follows it) */
+
+#define NET_KEY 40000u
+static struct {
+    netwatch_queue_t q;
+    uint32_t note_at, last_note;
+    uint32_t played, last_len;
+    uint8_t sounding;
+} nw;
+
+static void netwatch_on_echo(const wifi_ip_echo_event_t *event, void *ctx)
+{
+    netwatch_event_t ev;
+    (void)ctx;
+    ev.src_ip = event->src_ip;
+    ev.payload_len = event->payload_len;
+    ev.sequence = event->sequence;
+    ev.now_us = event->now_us;
+    (void)netwatch_queue_push(&nw.q, &ev);
+}
+
+void app_wifi_attach(struct wifi_ip *wip)
+{
+    wifi_ip_set_echo_event_handler(wip, netwatch_on_echo, 0);
+}
+
+static void netwatch_drain(uint32_t now)
+{
+    netwatch_event_t ev;
+    uint32_t note;
+    if (nw.sounding && (uint32_t)(now - nw.note_at) >= NETWATCH_NOTE_GATE_MS) {
+        eng_note_off(NET_KEY);
+        nw.sounding = 0;
+    }
+    if (!nw.sounding && netwatch_queue_pop(&nw.q, &ev)) {
+        note = netwatch_note(ev.payload_len);
+        nw.last_len = ev.payload_len;
+        nw.last_note = note;
+        nw.note_at = now;
+        eng_note_on(NET_KEY, (float)note, 0.8f);
+        nw.sounding = 1;
+        nw.played++;
+    }
+}
+
+#ifdef PLAT_HOST
+int app_host_cmd(const char *what, const char *a, const char *b, const char *c, const char *d)
+{
+    if (!strcmp(what, "nw_ping")) {
+        wifi_ip_echo_event_t ev = {
+            (uint32_t)strtoul(b, 0, 0),
+            (uint16_t)atoi(a), (uint16_t)atoi(c), (int64_t)plat_wifi_us()
+        };
+        netwatch_on_echo(&ev, 0);
+        return 1;
+    }
+    if (!strcmp(what, "nw_flood")) {
+        uint32_t n = (uint32_t)atoi(a), i;
+        for (i = 0; i < n && i < 1000; i++) {
+            wifi_ip_echo_event_t ev = { 0x0A00012Au, (uint16_t)atoi(b), (uint16_t)i, (int64_t)plat_wifi_us() };
+            netwatch_on_echo(&ev, 0);
+        }
+        return 1;
+    }
+    if (!strcmp(what, "nw_clear")) {
+        eng_note_off(NET_KEY);
+        memset(&nw, 0, sizeof nw);
+        return 1;
+    }
+    (void)c, (void)d;
+    if (strcmp(what, "ping") == 0) {
+        wifi_ip_echo_event_t ev;
+        uint32_t len = (uint32_t)atoi(a);
+        if (len > WIFI_IP_ICMP_MAX_LEN - 8u)
+            return 1;
+        ev.src_ip = b && b[0] ? (uint32_t)strtoul(b, 0, 0) : 0xC0A80102u;
+        ev.payload_len = (uint16_t)len;
+        ev.sequence = 0;
+        ev.now_us = 0;
+        netwatch_on_echo(&ev, 0);
+        return 1;
+    }
+    return 0;
+}
+#endif
 
 /* ------------------------------------------------------- knobs: sweetspots --- */
 #define REST 5
@@ -710,6 +796,8 @@ static void holds_changed(void)          /* DRONE or LOW HOLD switched: what no 
 static void all_off(void)
 {
     eng_all_off();
+    nw.sounding = 0;
+    nw.q.write_pos = nw.q.read_pos;
     ui.latched = 0;
     ui.sounding = 0;
     ui.deep = 0.0f;
@@ -2107,6 +2195,8 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 void app_panic(void)
 {
     eng_panic();
+    nw.sounding = 0;
+    nw.q.write_pos = nw.q.read_pos;
     ui.latched = ui.sounding = 0;
     ui.deep = 0.0f;
 }
@@ -2121,6 +2211,7 @@ void app_splash(void)
 
 void app_ui_init(void)
 {
+    plat_wifi_on(1);
     touch_on(1);
     lcd_fill(0, 0, 240, 240, C_BLACK);
     ui.rnd = 0x51ED270Bu;
@@ -2139,6 +2230,7 @@ void app_frame(void)
     uint32_t now = plat_ms(), pkt, k;
     int port;
     input();
+    netwatch_drain(now);
     lights();
     while (plat_midi_in(&pkt, &port)) {  /* MIDI in plays the brass (any channel) */
         uint32_t st = (pkt >> 8) & 0xFFu, d1 = (pkt >> 16) & 0x7Fu, d2 = (pkt >> 24) & 0x7Fu;
@@ -2338,8 +2430,21 @@ int app_expect(const char *what, int *got)
         *got = KM[what[1] - '1'];
     else if (!strncmp(what, "zone", 4) && what[4] >= '1' && what[4] <= '4')
         *got = zone_at(&MACROS[what[4] - '1'], KM[what[4] - '1']);
+    else if (!strcmp(what, "net_played"))
+        *got = (int)nw.played;
+    else if (!strcmp(what, "net_dropped"))
+        *got = (int)nw.q.dropped;
+    else if (!strcmp(what, "net_note"))
+        *got = (int)nw.last_note;
+    else if (!strcmp(what, "net_gate"))
+        *got = nw.sounding;
+    else if (!strcmp(what, "net_payload"))
+        *got = (int)nw.last_len;
+    else if (!strcmp(what, "net_queue"))
+        *got = (int)(nw.q.write_pos - nw.q.read_pos);
     else
         return 0;
     return 1;
 }
+void app_host_ms(void) { netwatch_drain(plat_ms()); }
 #endif

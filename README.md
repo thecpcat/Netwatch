@@ -1,6 +1,8 @@
-# OFFWORLD
+# Netwatch
 
-A drone synth for the M-VAVE FM-1 by **swtdr34mz**, in the spirit of the great 80s sci-fi scores: colossal brass,
+Netwatch is a derivative of **OFFWORLD**, retaining its complete drone synth, city/film, controls and sound engine. It adds WPA2 station Wi-Fi and turns the payload length of incoming ICMP Echo Requests into bounded, queued C-minor-pentatonic notes while returning Echo Replies. See [Wi-Fi setup, mapping and validation status](docs/WIFI.md).
+
+OFFWORLD is a drone synth for the M-VAVE FM-1 by **swtdr34mz**, in the spirit of the great 80s sci-fi scores: colossal brass,
 endless reverb, rain on neon. Built on [fm1-base](https://github.com/charlesvestal/fm1-base) and
 [felucca-bsp](https://github.com/hugelton/felucca-bsp).
 
