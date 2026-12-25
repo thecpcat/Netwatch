@@ -73,7 +73,7 @@ The platform dependency moved from OFFWORLD's original `b0c384b` to fm1-base `67
 
 ### Resource strategy
 
-Poll each IP service from the device main loop, enforce the IPv4 header limit and frame maximum before assembling a reply, and route station replies through the protected unicast sender. The final diagnostic firmware application is 237652 bytes and reports RAM code 4032/32768 bytes, RAM data+BSS 67540/98304 bytes and pool use 318368/344064 bytes; the installable package is 616895 bytes. The current maximum ICMP message is 512 bytes (504 data bytes), fitting its 576-byte frame buffer with the 32-byte 802.11/LLC and 20-byte IPv4 overhead. Host fixtures may synthesize equivalent local Wi-Fi frames; do not route them to a physical WLAN. No packet path allocates memory dynamically.
+Poll each IP service from the device main loop, enforce the IPv4 header limit and frame maximum before assembling a reply, and route station replies through the protected unicast sender. The final diagnostic firmware application is 238536 bytes and reports RAM code 4032/32768 bytes, RAM data+BSS 67588/98304 bytes and pool use 318368/344064 bytes; the installable package is 616895 bytes. The current maximum ICMP message is 512 bytes (504 data bytes), fitting its 576-byte frame buffer with the 32-byte 802.11/LLC and 20-byte IPv4 overhead. Host fixtures may synthesize equivalent local Wi-Fi frames; do not route them to a physical WLAN. No packet path allocates memory dynamically.
 
 ### Mapping and release
 
@@ -123,7 +123,33 @@ After DHCP, the host had route `192.168.1.14 dev wlp3s0 src 192.168.1.17`; each 
 
 A request for 48000 Hz USB capture returned ALSA `Rate doesn't match (requested 48000Hz, get 44100Hz)`; the device's native stereo S16 capture was therefore opened and measured at 44100 Hz, not misreported as native 48-kHz capture. A separate USB-MIDI control measurement, not an ICMP test, produced two tones with dominant DFT estimates 130.7 Hz for C3 and 155.1 Hz for Eb3, near their 130.81 and 155.56 Hz nominal pitches, with different MIDI bucket inputs and a returning envelope. The baseline includes the application's rain/noise, so nonzero late samples are not silence or stuck-voice evidence. HOME, PRESET increment/decrement, USB keyboard-note messages, `release-all`, screen-reader responses and restoration of `OFFWORLD BRASS` responded on hardware. Digital USB PCM cannot confirm physical speaker audibility. The installed crash-history feature was not enabled in `fm1.toml`, and its query returned no response, so absence of crashes cannot be inferred from that query.
 
-When host-to-FM-1 reachability is available, complete several payload sizes against the table, audible release, absence of stuck voices under a practical ping burst, actual panic/crash-query evidence and a 48-kHz verification only if a matching capture source is available. NetFlow remains out of scope.
+When host-to-FM-1 reachability is available, complete several payload sizes against the table, audible release, absence of stuck voices under a practical ping burst and actual panic/control evidence. Use USB PCM's actual native rate; do not substitute an unsupported resampling rate for it. NetFlow remains out of scope. These Ravenclaw attempts are historical and are superseded for physical acceptance by the Portal measurements below.
+
+### Portal physical acceptance
+
+Portal was tested without repeating the failed Ravenclaw probing. Fresh target-specific RSN inspection selected BSSID `58044fb2e4e2` with security 1 and the 22-byte CCMP group/pairwise, PSK, non-required-PMF request exactly matching the station's RSN. Association succeeded with status 0 and a valid AID. The subsequent DHCP address was `192.168.1.14`; measured RSSI was -51 to -56 dBm. A 10-second post-update quality sample was `q -54 dBm 2000k tx 26 retried 3 lost 0 rxover 0`.
+
+`wifi saved` listed Portal; the unrelated existing profile was retained. Only then was the temporary local credential file unlinked. A stock application-only update restarted the FM-1, and automatic saved-profile reconnection restored Portal and the same nonzero DHCP address without any password in the command, repository or log. Association can remain visibly `joining` while retries are in progress; a status query must wait for the connected state instead of treating an early `on - 0.0.0.0` response as a completed reconnect. No bootloader, recovery or partition image was targeted and no host network reconfiguration or privilege escalation was used.
+
+The independently sent eight-request checks received 8/8 replies for every payload 56, 63, 64, 192 and 504, with zero loss. A separate native-PCM trial sent ten requests per size, also all replied with zero loss:
+
+| ICMP data bytes | Mapped note | RTT min/avg/max (ms), 10 replies |
+|---:|---|---|
+| 56 | C3 | 2.468 / 6.630 / 30.114 |
+| 63 | C3 | 2.693 / 4.021 / 9.353 |
+| 64 | Eb3 | 2.253 / 6.353 / 20.350 |
+| 192 | G3 | 3.294 / 5.221 / 15.989 |
+| 504 | Bb4 | 4.589 / 8.080 / 26.179 |
+
+The PCM capture was native 44100 Hz stereo S16, not a requested 48000 Hz stream. Its pre-ping RMS was 107.145; sustain RMS was 589.182 for 56 bytes and 595.347 for 64 bytes. Strongest narrowband components measured 130.8 and 133.1 Hz for the two C3 runs, 155.4 Hz for Eb3, 196.1 Hz for G3 and 468.0 Hz for Bb4, against nominal 130.81, 155.56, 196.00 and 466.16 Hz. The sustained FM timbre and modulation mean that this is an observed spectral component, not a precision tuning measurement. Payload 504 maps to bucket 7, Bb4, and was deliberately not mislabeled Eb3. These actual ICMP-driven tones are distinct from the earlier USB-MIDI control tones.
+
+A follow-up 80-request, 504-byte burst at 20 ms spacing received 80/80 Echo Replies with 0% loss and RTT min/avg/max 4.479/9.718/33.237 ms. Bounded repeated PCM bursts returned to the application's background/noise floor; the app's rain means silence or an RMS of exactly zero is not expected. There is no physical drop-counter query that would attribute each dropped sound event without adding new diagnostics: the exact 32 queued/68 dropped result belongs to the host model. Physical ping statistics describe replies, not the number of notes synthesized.
+
+Holding the existing REC button for over one second produced the screen-reader announcement `ALL NOTES OFF` while the ICMP queue was active. In the synchronized PCM trial the queued-burst window at 2.3–3.2 s had RMS 469.426, the 4.5–4.9 s post-all-off window 128.943 and the 7.0–7.9 s final background window 62.202 (pre-ping baseline 74.912); existing keyboard input and HOME/PRESET controls then still responded. The PCM establishes a returning envelope, not cycle-exact hardware timing of the 220-ms gate. This exercises `all_off()`, which clears the network voice and pending queue together with the ordinary voices, rather than treating MIDI CC123 as proof of Netwatch panic clearing. `app_panic()` retains its reset as well. The five original OFFWORLD host scenarios still pass. Absence of a response from the optional disabled crash-history facility is not treated as proof that no crash ever occurred.
+
+An initialized final diagnostic sample after the traffic reported `protected=625`, `ARP parsed=17`, `target=16`, `built=16`, `tx_call=16`, `tx_ok=16`, `tx_err=0`. These are real radio/protected-receive and ARP build/send counters, not Echo Reply counters. During diagnosis, a transient diagnostic-build error initialized the reporting array before its source structure and yielded meaningless values; those values were discarded, the ordering corrected and the stock app rebuilt/reinstalled before recording this sample. The corrected STA FromDS Echo Reply destination is the original sender MAC in Address 3, while Address 2 remains the AP BSSID; ARP already used its payload sender MAC. The successful protected Echo traffic therefore exercises the corrected STA direction rather than a speculative guest-isolation workaround. Diagnostics contain no passphrase, PMK, CCMP key or decoded packet payload.
+
+The final 616895-byte `netwatch.fwsc` has SHA-256 `3789cb60493f47ecdc0d602e4243b690f135e1e9ebacb18411c5e9ab46f90a60`; the 238536-byte application binary has SHA-256 `1b86db27386cf4d0e5bfc6136dece869b7675d8cf863332032f291ae7407988f`. Digital USB PCM verifies the generated waveform and returning envelope, not acoustic audibility from an external speaker or headphones.
 
 ## Licensing
 
