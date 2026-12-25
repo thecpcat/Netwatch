@@ -205,6 +205,12 @@ The stock app-only updater completed for application `244180` bytes, SHA256 `9fb
 
 No full Pirates 28-note acceptance, ICMP timing, PCM capture or live GTK/rekey/IV-walk result was produced under the failed conditions. No GTK rotation was implied from the guard value. Minimum physical assistance to separate missing radio delivery from AP rejection is the user's existing Portal-side capture, limited to M1/M2/M3 presence/retries, 802.11 ACK/retry outcomes and any deauthentication reason, with keys and nonces redacted. This agent did not run tcpdump.
 
+## Current-Portal A/B with the recorded CCMP application
+
+The unchanged, previously accepted application in `Netwatch-netwatch-icmp/build/netwatch.bin` (SHA256 `1b86db27669a2714e3ecc8d395e3ab58419b625a019ce563b066c1ba245c7988`) and its package `3789cb6023839dcb5ce8bddbb455dbd3cd66030b0e816216cbd820aeaf28b9146` supplied a concrete A/B against current Portal Auto. This uses the recorded accepted artifacts and their documented pre-Auto success; it is not a claim of a newly verified reproducible source build. With the saved profile, the CCMP-only requester sent 18 Association Requests and received an Association Response with status **41, invalid group cipher**. It did not reach EAPOL, M2, DHCP or protected data. The logs are `build/tests/tkip-ab-ccmp-initial.log`, `tkip-ab-ccmp-join.log` and `tkip-ab-ccmp-install.log`.
+
+Thus the two present failures have different local boundaries: **CCMP-only is refused at association; the TKIP-capable mixed request associates and sends M2 but has no observed M3**. The former observation cannot provide an M2 ACK comparison and neither proves an over-air transmission loss. The previously accepted CCMP application's pre-Auto protected-ping result is not claimed against the current AP configuration. After the comparison, the stock updater restored the exact previously installed TKIP artifact `9fb44b479e302f5e43ce1d8d1e5d5655c8d91c84c909da1da6d12c9d76319a28` from package `889859fbe2f5cb80eb14d94fbe713bb9b2ef4ce6471a2a52e82e68332e83ec58` (`tkip-ab-restore-install.log`). Its EAPOL blocker above remains unchanged. Portal was not changed and has **not** been confirmed to be TKIP-only.
+
 ## Licensing
 
 OFFWORLD and fm1-base retain their MPL-2.0 attribution and notices. Their upstream repositories and credits remain in the project documentation. Netwatch changes follow those notices; no third-party license or attribution is removed.
