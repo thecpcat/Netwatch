@@ -36,9 +36,24 @@ The mapper clamps before using an integer bucket, including the 16-bit maximum p
 
 ## Configure STA without committing secrets
 
-Keep the existing OFFWORLD screen. Open the existing **PATCH → WIFI** page, turn Wi-Fi on, choose **AUTO**, select the local access point and enter its password using the panel keyboard. To add a different network use **MAN**, scan, select it and enter its key. Saved WPA2 credentials stay in the on-device, CRC-protected Wi-Fi store. No credentials belong in `fm1.toml`, source, test scripts, documentation or bug reports.
+Use fm1-base's existing **USB-MIDI Wi-Fi remote** in `tools/fm1_remote.py`; the full OFFWORLD screen has no Wi-Fi password-entry page. From the repository root, with the normal FM-1 MIDI dependencies installed, scan and inspect the available networks:
 
-After joining, **STATE** shows the assigned IPv4 address. On a host use `arp -a`, `ip neigh` or the router's DHCP-client list to locate the address. Netwatch is a station on an existing WLAN; it is not a stand-alone access point for this workflow. Client isolation on the WLAN can prevent a computer from reaching the instrument even when DHCP succeeds.
+```sh
+fm1-base/tools/fm1_remote.py wifi scan wait 4000 wifi found
+```
+
+Then use `wifi join SSID PASSWORD` for the intended WPA2 access point, supplying the password only in the local setup session. Use `wifi join SSID` for an already saved or open network. To avoid putting secrets in source files or shell history, read them interactively in a local shell and clear them afterward:
+
+```sh
+read -r SSID
+read -rs PASSWORD
+fm1-base/tools/fm1_remote.py wifi join "$SSID" "$PASSWORD"
+unset SSID PASSWORD
+```
+
+The optional `--port NAME` selects the FM-1's MIDI port. Saved credentials stay in the on-device CRC-protected Wi-Fi store, as a WPA2 derived key rather than the typed password. No credentials belong in `fm1.toml`, source, test scripts, documentation or bug reports. Netwatch enables radio automatic-join mode during its screen initialization.
+
+After joining, query `fm1-base/tools/fm1_remote.py wifi status`; it reports connection state, the assigned IPv4 address, RSSI and receive statistics. The address is the station address, not a stand-alone access point. A host can also use `arp -a`, `ip neigh` or the router's DHCP-client list. Client isolation on the WLAN can prevent a computer from reaching the instrument even when DHCP succeeds.
 
 With `HOST` set to the displayed IPv4 address, common ping commands for selected data lengths are:
 
@@ -49,6 +64,10 @@ ping -s 56 -c 4 "$HOST"
 ```
 
 Linux `ping -s`, macOS/BSD `ping -s` and BusyBox `ping -s` specify ICMP data bytes. Windows PowerShell/CMD uses `ping -l 56 "$env:HOST"`. Termux uses the Linux syntax. Omit `-s`/`-l` for the normal OS default, which is not necessarily zero. Do not infer pitch from IPv4 header size, packet text or source address.
+
+After an association attempt, `fm1-base/tools/fm1_remote.py wifi diag` reports `assoc <12-hex-digit-BSSID> sent N rx R status S parser P`, without revealing the SSID, passphrase or derived keys. `N` counts Association Requests across all attempts, including retries. `R=1` means that a candidate Association Response was received and the remaining fields describe the last candidate. `status=65535` means that no fixed-parameter status was available; otherwise it is the literal little-endian IEEE 802.11 status code from the response. Parser results are 0=no candidate, 1=accepted with a valid AID, 2=non-success AP status, 3=truncated response and 4=response-address mismatch. Together with `wifi status`, these distinguish a silent association exchange from explicit AP rejection and local parsing/address rejection. They do not change the WPA2 exchange.
+
+The platform dependency moved from OFFWORLD's original `b0c384b` to fm1-base `6701f09` for a specific technical reason: the original pin contains neither `wifi/wifi_ip.c` and `wifi/wifi_ip.h` nor `device/wifi_own.c`, so it provides no fm1-own IPv4, WPA2 station or DHCP path to extend. Netwatch retains the selected migration, with its required BSP support, instead of recreating an entire independent Wi-Fi stack. Its ICMP validation, mapping, bounded queue and ordinary-UI behavior are tested both with the platform's host network and the original application scenarios.
 
 ### Resource strategy
 
@@ -74,7 +93,7 @@ Run from the repository root with the local fm1-base toolchain installed:
 
 ```sh
 mkdir -p build/tests
-gcc -std=c11 -Wall -Wextra -Werror -pedantic -DFM1B_WIFI=1 -Ifm1-base/include tests/netwatch_unit.c -o build/tests/netwatch_unit
+gcc -std=c11 -Wall -Wextra -Werror -pedantic -DFM1B_WIFI=1 -I. -Ifm1-base/include tests/netwatch_unit.c -o build/tests/netwatch_unit
 build/tests/netwatch_unit
 sh fm1-base/tests/wifi/run.sh
 X0X_FONTSET=terminus fm1-base/.venv/bin/python fm1-base/tools/build.py . --host
