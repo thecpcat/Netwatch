@@ -151,6 +151,38 @@ An initialized final diagnostic sample after the traffic reported `protected=625
 
 The final 616895-byte `netwatch.fwsc` has SHA-256 `3789cb60493f47ecdc0d602e4243b690f135e1e9ebacb18411c5e9ab46f90a60`; the 238536-byte application binary has SHA-256 `1b86db27386cf4d0e5bfc6136dece869b7675d8cf863332032f291ae7407988f`. Digital USB PCM verifies the generated waveform and returning envelope, not acoustic audibility from an external speaker or headphones.
 
+## Opt-in RSN TKIP
+
+This branch adds station-side **WPA2/RSN TKIP**, not WPA1, WPA enterprise, SAE, WEP or a mixed hardware/software TKIP datapath. It accepts exactly a TKIP group with either TKIP or CCMP pairwise encryption, and ordinary CCMP group/pairwise. CCMP is preferred when an AP offers it and remains the default when it does not. TKIP pairwise with a CCMP group, unsupported AKMs or ciphers, required management-frame protection, truncated suite lists, oversized RSN elements and malformed embedded messages are rejected rather than downgraded. The full AP RSN IE is retained for Message 3 verification; the Association Request advertises only the selected policy. Hardware replay filtering, including broadcast CCMP counter windows and TKIP TSC behavior, has not been exercised by these tests. No claim is made about discarding large-CCMP-IV or duplicate-TKIP-IV MPDUs; those require target-level verification, not a host model of register writes.
+
+### Requesting one session
+
+Enable it explicitly while Wi-Fi is fully off, then turn the radio on and use the normal join procedure:
+
+```sh
+fm1-base/tools/fm1_remote.py wifi security tkip on
+fm1-base/tools/fm1_remote.py wifi on
+fm1-base/tools/fm1_remote.py wifi join "$SSID" "$PASSWORD"
+```
+
+The armed policy covers this join cycle, so rejoining the same network does not change key derivation mid-attempt. The next different join, radio-off operation or cancellation returns to CCMP-only selection. On/off changes are refused while a radio session or join is live; this keeps an established session from silently switching parsers or MIC algorithms. `wifi security tkip off` clears an unused armed request while off and does not cancel a live session. The flag is not persisted and the stored WPA2 PMK/schema/code superblock has not changed. Existing CCMP saved-profile and automatic-join behavior stays unchanged until an explicit request is made.
+
+### Handshake and records
+
+`wifi_tkip.c` implements HMAC-MD5 EAPOL authentication, ARC4 with the initial 256 bytes discarded for RSN key streams, and Michael with distinct TKIP MSDU and EAPOL inputs; the TKIP handshake uses the existing bounded SHA-1 PRF for its 64-byte PTK. TKIP uses the original RSN descriptor (`0x02`), descriptor version 1, and RC4-encrypted Key Data. CCMP-pairwise/TKIP-group uses version 2, HMAC-SHA1, and AES key unwrap for its GTK. Frame bounds and suite selection precede MIC checks, key unwrapping, nonce/replay checks and hardware access. Accepted Message 3 data contains the complete, matching captured RSN IE before a valid GTK KDE; subsequent nonzero trailing bytes are not accepted as padding.
+
+The pairwise PTK layout is KCK, KEK, TK, TX MIC and RX MIC (64 bytes). A GTK is 32 bytes. Hardware entries store the 16-byte TK followed by the TX and RX Michael keys, rather than repeating or reversing them. Pairwise and shared keys have separate tables, TSC registers and mode bits. Directional row construction follows the vendor driver’s `AsicAddSharedKeyEntry` and STA pairwise paths ([RT3070 ASIC reference](https://github.com/merces/rt3070-linux3/blob/master/common/cmm_asic.c#L2086-L2166)); the 32-byte helper writes exactly eight words and does not change the legacy CCMP helper. Shared IV/EIV registers use the hardware key-ID mapping in the Linux [rt2800 key sequence](https://github.com/torvalds/linux/blob/master/drivers/net/wireless/ralink/rt2x00/rt2800lib.c#L1710-L1757). The shared-key cipher mode uses only the established TKIP encoding. There is no speculative shared-cipher write at `0x6B00`.
+
+Group rekey leaves pairwise key material and TSC state installed. Replay of the same authenticated Message 3 or group message resends the expected response without reinstalling key material or resetting IV state. Replay counters must never decrease; a replay with changed key material is rejected. M3 is classified by Pairwise Key Type, not by the Encrypted flag. Group Key Data must be encrypted and its response has zero Key Data and secure group flags, not M2/M4 pairwise semantics. Version, MIC, body length, ANonce, suite selection, key-ID/KDE format and protocol padding are validated before installing or changing key state. A malformed initial negotiation cannot write the key table; an initial handshake failure or session teardown clears its sensitive state, whereas an invalid message on a connected session is ignored without replacing valid keys.
+
+### Validation and limits
+
+Published vectors cover MD5, long-key HMAC-MD5, ARC4/drop-256, Michael including successive-input chaining and fragment-vs-MSDU inputs. Independent station fixtures cover both accepted policies, PTK/MIC formats, GTK unwrap, replay-safe rekey, malformed input, exact directional register writes and limited teardown. Strict RSN parser tests exercise list counts, truncation, OUI/cipher/AKM mutations, PMF, incomplete IE retention, reject-before-fallback and CCMP preference. Lifecycle and real remote-parser tests cover explicit on/off and one-join-cycle consumption. Sanitized host tests and simulator register tracing are **not proof of radio encryption, MIC offload, reassembly/replay behavior or coexistence with Bluetooth**. The fake radio does not encrypt/decrypt TKIP data frames or supply ring0 block replay offload.
+
+Host validation covers the complete `tests/wifi/run.sh` suite, all 196786 existing Netwatch mapper checks, the host network scenario and the original OFFWORLD scenarios. The application host build, target compile, static register-access checks and installable package build succeed. These are reproducible build/protocol checks, not an on-device regression or proof of data encryption.
+
+All previous CCMP/Portal physical measurements on this page describe those earlier CCMP builds unchanged; they do not validate this TKIP work or establish a subsequent CCMP regression run. This branch has not flashed firmware, joined a mixed-RSN AP or claimed WPA1 support. A coordinator-authorized mixed-AP run is still required, with a TKIP-capable reference peer or equivalent radio-level observations to prove encrypted traffic after EAPOL and group rekey. Independently perform physical TKIP association/DHCP/echo/group-rekey, retransmission/rejoin and IV-walk tests, and a separate saved-profile CCMP updater/rejoin/ICMP regression. Preserve M-Flasher and use the normal application updater, with no mass erase. No secrets, PMKs or live session keys belong in logs, source or this document.
+
 ## Licensing
 
 OFFWORLD and fm1-base retain their MPL-2.0 attribution and notices. Their upstream repositories and credits remain in the project documentation. Netwatch changes follow those notices; no third-party license or attribution is removed.
