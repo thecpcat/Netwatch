@@ -1,6 +1,6 @@
 # Netwatch Wi-Fi and ICMP notes
 
-Netwatch is a full OFFWORLD fork. City/film, the keyboard, MIDI, settings, the sound engine and its controls remain in the build. There is no NetFlow listener or TCP/IP stack. REC opens a read-only network-status screen.
+Netwatch is a full OFFWORLD fork. City/film, the keyboard, MIDI, settings, the sound engine and its controls remain in the build. REC opens a read-only network-status screen. A bounded, read-only NetFlow v5/v9 collector listens on the existing STA IPv4 stack at UDP/2055.
 
 ## REC network status
 
@@ -16,9 +16,27 @@ The remaining four rows show the current DHCP address, station MAC, access-point
 
 Both STA and AP use the same reply builder. The reply swaps the IP endpoints, copies the ICMP identifier, sequence and payload, and recomputes both checksums. A reply is never sonified. Received IPv4 packets are capped by the current driver/IP limits; a request that cannot fit the `wifi_ip` transmit buffer returns no reply instead of overflowing it. The AP-only early filter was widened to accept incoming ICMP requests.
 
+## NetFlow v5/v9 collector
+
+The Netwatch build uses `APP_WIFI_HOOK` to reserve one additional UDP bind slot for port 2055; the existing four application sockets and their callback/context remain available. The collector reattaches when STA IP is initialized. A failed bind leaves collection inactive rather than reporting success. It adds no AP/AdHoc listener, TCP/lwIP/TLS path, storage setting, radio setting or software cryptography.
+
+`netflow.c` validates lengths and count multiplication before reading records. v5 accepts its 24-byte header and 1–30 fixed 48-byte records, with at most three bytes of datagram padding. v9 validates every FlowSet before committing any templates or packet statistics. Its cache is fixed at eight templates, each keyed by exporter IPv4 address, source ID and template ID, with at most 16 fields and a 30-minute expiration. The latest definition in a datagram takes precedence over older cache state and earlier definitions in that datagram. Definitions are committed only after validation of every FlowSet. Full caches replace entries by a bounded round-robin sequence. Data for an absent/absent-capacity template is counted as dropped, not guessed. Additional scope/options structure is checked for arithmetic and length safety; the collector does not retain or inventory per-flow values.
+
+Statistics are held in the fixed `netflow_stats_t` (76 bytes on both the GCC host and the 32-bit native target) and counters saturate at 32 bits. The host `netflow` command prints them. Full unsigned values are also available by one-shot MIDI SysEx: request `F0 7D 4E 46 01 F7`; response `F0 7D 4E 46 01` followed by 18 little-endian five-byte 7-bit values and `F7` (96 bytes total). The values, in order, are:
+
+1. received datagrams and successfully parsed datagrams;
+2. parsed flow records, v5 records and v9 records;
+3. accepted templates, unsupported templates, options FlowSets and unknown-template FlowSets;
+4. malformed datagrams, truncated datagrams and collector drops;
+5. last exporter IPv4 address, v9 source ID, version, exporter source UDP port and result (`0` accepted, `1` unsupported, `2` malformed, `3` truncated, `4` collector drop with otherwise usable v9 content).
+
+`0.0.0.0` represents the integer IPv4 value in host order; decode the displayed integer rather than reversing bytes implicitly. A response is emitted only when the existing outbound SysEx ring has room for all 96 bytes. Otherwise the complete response is dropped; the application never waits or sends a prefix. The request has no mutation/API and NetFlow reception itself creates no notes, UI updates or storage writes.
+
+From the repository root, `python3 tools/fm1_netflow.py packets --version 5` (or `9`) prints independent synthetic fixtures for the host command `nf_hex`. `python3 tools/fm1_netflow.py export --host ADDRESS --version 5` sends them with an ordinary UDP socket to port 2055. `python3 tools/fm1_netflow.py query --port NAME` makes one read-only request, with the selected environment's `mido` backend available; rerun `query` for a snapshot rather than polling. A `nf_hex` fixture can use an optional second UDP destination-port argument. Its synthetic frames enter the same application dispatch callback on the host; they do not traverse a physical WLAN. Raw socket `export` traffic is the separate physical-path check. `netflow` and the exported SysEx metrics are read-only observations, not a persistent configuration interface.
+
 ## Event seam
 
-A validated request calls the `echo_rx` callback with source address, ICMP payload length, sequence and timestamp synchronously after constructing the reply. The callback performs no allocation, DSP call or blocking operation. Netwatch copies the fixed-size event into a 32-entry single-producer/single-consumer ring. A full queue drops the new event and increments a saturating 32-bit dropped counter. Recovery after draining is automatic. All note operations run on the main thread, outside the audio ISR. A subsequent datagram scheme can use the same bounded seam without adding an IP/TCP framework.
+A validated request calls the `echo_rx` callback with source address, ICMP payload length, sequence and timestamp synchronously after constructing the reply. The callback performs no allocation, DSP call or blocking operation. Netwatch copies the fixed-size event into a 32-entry single-producer/single-consumer ring. A full queue drops the new event and increments a saturating 32-bit dropped counter. Recovery after draining is automatic. All note operations run on the main thread, outside the audio ISR. A subsequent datagram scheme can use a separate bounded receive hook without adding an IP/TCP framework; NetFlow does not enter the ICMP note queue or produce sound.
 
 The source address is diagnostic only. It does not affect pitch. `payload_len` means the ICMP data only, not the eight-byte ICMP header or the IP header. The table is deterministic C-minor pentatonic:
 
@@ -81,7 +99,7 @@ The platform dependency moved from OFFWORLD's original `b0c384b` to fm1-base `67
 
 ### Resource strategy
 
-Poll each IP service from the device main loop, enforce the IPv4 header limit and frame maximum before assembling a reply, and route station replies through the protected unicast sender. The current NET INFO firmware application is 249124 bytes and reports RAM code 4032/32768 bytes, RAM data+BSS 68212/98304 bytes and pool use 318368/344064 bytes; the installable package is 616895 bytes. The current maximum ICMP message is 512 bytes (504 data bytes), fitting its 576-byte frame buffer with the 32-byte 802.11/LLC and 20-byte IPv4 overhead. Host fixtures may synthesize equivalent local Wi-Fi frames; do not route them to a physical WLAN. No packet path allocates memory dynamically.
+Poll each IP service from the device main loop, enforce the IPv4 header limit and frame maximum before assembling a reply, and route station replies through the protected unicast sender. The current NetFlow firmware application is 252272 bytes and reports RAM code 4032/32768 bytes, RAM data+BSS 69028/98304 bytes and pool use 318368/344064 bytes; the installable package is 616895 bytes. Native disassembly analysis measures `netflow_datagram_at()` at 284 bytes on its deepest local-parser path; `check_v9()` is inlined in this build and the path includes the freestanding `memset` call. The current maximum ICMP message is 512 bytes (504 data bytes), fitting its 576-byte frame buffer with the 32-byte 802.11/LLC and 20-byte IPv4 overhead. Host fixtures may synthesize equivalent local Wi-Fi frames; do not route them to a physical WLAN. No packet path allocates memory dynamically.
 
 ### Mapping and release
 
@@ -105,11 +123,14 @@ Run from the repository root with the local fm1-base toolchain installed:
 mkdir -p build/tests
 gcc -std=c11 -Wall -Wextra -Werror -pedantic -DFM1B_WIFI=1 -I. -Ifm1-base/include tests/netwatch_unit.c -o build/tests/netwatch_unit
 build/tests/netwatch_unit
-sh fm1-base/tests/wifi/run.sh
+gcc -std=c99 -O1 -g -Wall -Wextra -Werror -pedantic -fsanitize=address,undefined -fno-sanitize-recover=all tests/netflow_unit.c netflow.c -o build/tests/netflow_unit
+build/tests/netflow_unit
+PYTHON=fm1-base/.venv/bin/python sh fm1-base/tests/wifi/run.sh
 X0X_FONTSET=terminus fm1-base/.venv/bin/python fm1-base/tools/build.py . --host
 X0X_FONTSET=terminus fm1-base/.venv/bin/python fm1-base/tools/build.py .
 build/host/netwatch_host tests/netwatch_host.txt build/host
 build/host/netwatch_host tests/net_info.txt build/tests/net-info
+build/host/netwatch_host tests/netflow.txt build/tests/netflow
 ```
 
 The mapper passes 196786 checks over every possible 16-bit payload length, table boundaries, source independence, full queue, recovery, wrapping and invalid arguments. Sanitized Wi-Fi tests cover both STA and AP replies, addressing, identifiers, payload copying, header options, padding, truncation, bad length/checksums, fragments, wrong ICMP types, non-unicast destinations and transmit capacity. The host scenario sends actual ICMP requests through the simulated WPA2/DHCP network and validates four correct Echo Replies, no malformed replies, the event-to-note/release pipeline, a 32-entry full queue, 68 dropped events and recovery after draining. The dedicated `net_info` scenario exercises physical REC down/up handling through the host button queue, a second tap back, the unchanged REC hold, three-entry packet retention, simulated DHCP/station status and label rendering. The five original OFFWORLD host scenarios—basic, split, glide, world and MIDI—also pass. These are host results, not radio or audible-hardware results.
@@ -132,7 +153,7 @@ After DHCP, the host had route `192.168.1.14 dev wlp3s0 src 192.168.1.17`; each 
 
 A request for 48000 Hz USB capture returned ALSA `Rate doesn't match (requested 48000Hz, get 44100Hz)`; the device's native stereo S16 capture was therefore opened and measured at 44100 Hz, not misreported as native 48-kHz capture. A separate USB-MIDI control measurement, not an ICMP test, produced two tones with dominant DFT estimates 130.7 Hz for C3 and 155.1 Hz for Eb3, near their 130.81 and 155.56 Hz nominal pitches, with different MIDI bucket inputs and a returning envelope. The baseline includes the application's rain/noise, so nonzero late samples are not silence or stuck-voice evidence. HOME, PRESET increment/decrement, USB keyboard-note messages, `release-all`, screen-reader responses and restoration of `OFFWORLD BRASS` responded on hardware. Digital USB PCM cannot confirm physical speaker audibility. The installed crash-history feature was not enabled in `fm1.toml`, and its query returned no response, so absence of crashes cannot be inferred from that query.
 
-When host-to-FM-1 reachability is available, complete several payload sizes against the table, audible release, absence of stuck voices under a practical ping burst and actual panic/control evidence. Use USB PCM's actual native rate; do not substitute an unsupported resampling rate for it. NetFlow remains out of scope. These Ravenclaw attempts are historical and are superseded for physical acceptance by the Portal measurements below.
+When host-to-FM-1 reachability is available, complete several payload sizes against the table, audible release, absence of stuck voices under a practical ping burst and actual panic/control evidence. Use USB PCM's actual native rate; do not substitute an unsupported resampling rate for it. These Ravenclaw attempts are historical ICMP background; the separate controlled NetFlow run follows below.
 
 ### Portal physical acceptance
 
@@ -159,6 +180,14 @@ Holding the existing REC button for over one second produced the screen-reader a
 An initialized final diagnostic sample after the traffic reported `protected=625`, `ARP parsed=17`, `target=16`, `built=16`, `tx_call=16`, `tx_ok=16`, `tx_err=0`. These are real radio/protected-receive and ARP build/send counters, not Echo Reply counters. During diagnosis, a transient diagnostic-build error initialized the reporting array before its source structure and yielded meaningless values; those values were discarded, the ordering corrected and the stock app rebuilt/reinstalled before recording this sample. The corrected STA FromDS Echo Reply destination is the original sender MAC in Address 3, while Address 2 remains the AP BSSID; ARP already used its payload sender MAC. The successful protected Echo traffic therefore exercises the corrected STA direction rather than a speculative guest-isolation workaround. Diagnostics contain no passphrase, PMK, CCMP key or decoded packet payload.
 
 The final 616895-byte `netwatch.fwsc` has SHA-256 `3789cb60493f47ecdc0d602e4243b690f135e1e9ebacb18411c5e9ab46f90a60`; the 238536-byte application binary has SHA-256 `1b86db27386cf4d0e5bfc6136dece869b7675d8cf863332032f291ae7407988f`. Digital USB PCM verifies the generated waveform and returning envelope, not acoustic audibility from an external speaker or headphones.
+
+### NetFlow physical validation
+
+The final package was installed through the inspected stock application-updater path, without changing stored radio settings. Its 616895-byte `netwatch.fwsc` has SHA-256 `0a14d5c54509a86a1287097d9f51a639908270d07ccad220d2cf4be7d3248185` and identity `FM-1_57600`; its 252272-byte application binary has SHA-256 `12ffffee1e0212e2c274733bcdb0a1d5bc809a4cb48c64c7bbfcd51fc94bed26`. Read-only MIDI queries confirmed this identity and decoded complete version-1 statistics responses with the existing `mido`/RTMidi environment. Ordinary synthetic UDP exporters and bounded sockets performed the checks; no exporter, listener or polling process was left on the device.
+
+Starting from zero, one v5 datagram added one accepted packet and one flow. A v9 template followed by a data FlowSet added two accepted packets and three flows. Two definitions of the same template in one datagram used the last definition for that datagram's data record. A packet with a new template followed by an unknown-template FlowSet returned result 4; no later definition was retained. A fresh template and two valid data records then recovered. A correctly formed options FlowSet added exactly one accepted packet and one options FlowSet, but zero flow records; a zero scope field type was rejected as malformed. The final snapshot after 15 NetFlow datagrams reported 15 received, 9 parsed (including datagrams returning result 4 with usable content alongside unknown templates), 8 flow records, 2 v5 and 6 v9 records, 4 definitions, 1 options FlowSet, 2 unknown-template FlowSets, 4 malformed datagrams, 1 truncated datagram and 8 dropped-packet rejections, ending with result 1 from the deliberately unsupported version. A 23-byte UDP datagram sent to foreign destination port 3055 left this entire snapshot unchanged. Ordinary IPv4 Echo Requests received 3/3 replies before and after these NetFlow checks. Saved-profile status remained `connected Portal 192.168.1.9`, with later quality `q -56 dBm 2000k tx 1 retried 0 lost 0 rxover 0 in 10s`. These ordinary-IP and parser results do not independently read back the live radio's crypto selector; host CCMP validation and the unchanged saved-profile association path remain separate evidence.
+
+The parser passed 361 checks plus 12000 deterministic mutations with GCC AddressSanitizer and UndefinedBehaviorSanitizer. The platform GCC suite passed all 27 scenarios. The original root application unit test passed 196786 checks, and the five original scenarios plus `netwatch_host` and `net_info` passed together with the new NetFlow host scenario. NetFlow host coverage includes generic UDP coexistence, foreign destination-port filtering and completely dropping a snapshot when the existing SysEx ring lacks room. Physical testing did not exhaust four generic listeners or the output ring. No host Clang run is claimed: this environment has no host `clang` executable; its attempted launcher exits 127 and that is tooling unavailability, not a test failure in a running Clang test.
 
 ## Opt-in RSN TKIP
 

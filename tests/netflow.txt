@@ -1,0 +1,106 @@
+wifi_net Netwatch-test test-password 6
+wait 4000
+wifi scan
+wait 2500
+wifi join Netwatch-test test-password
+wait 8000
+expect wifi_state 5
+expect wifi_ip_last 2
+expect netflow_bind_capacity 5
+nf_bind_test
+expect netflow_bind_sockets 4
+expect netflow_bind_failed 1
+
+nf_hex 0005000100000000000003e8000000000000000100000000c0a80102c0a8016400000000000100020000004000000000000003e8000007d000000000000000000000000000000000
+expect netflow_packets 1
+expect netflow_parsed_packets 1
+expect netflow_flow_records 1
+expect netflow_v5_records 1
+expect netflow_v9_records 0
+expect netflow_last_version 5
+expect netflow_exporter_ip 3232235778
+expect netflow_exporter_port 40000
+expect netflow_last_result 0
+
+nf_hex 0009000100000002000003e80000000100000000000000140100000300080004000c000400010004
+nf_hex 0009000100000003000003e80000000200000000010000280000006400002328000000400000000a00001f900000002000000001000001bb00000010
+expect netflow_packets 3
+expect netflow_parsed_packets 3
+expect netflow_flow_records 4
+expect netflow_v5_records 1
+expect netflow_v9_records 3
+expect netflow_templates 1
+expect netflow_last_version 9
+expect netflow_last_result 0
+
+nf_hex 00050001
+expect netflow_packets 4
+expect netflow_parsed_packets 3
+expect netflow_truncated 1
+expect netflow_dropped 1
+expect netflow_last_result 3
+nf_hex 00010000
+expect netflow_packets 5
+expect netflow_unsupported 1
+expect netflow_dropped 2
+expect netflow_last_result 1
+nf_hex 0009000100000003000003e80000000200000000010100280000006400002328000000400000000a00001f900000002000000001000001bb00000010
+expect netflow_packets 6
+expect netflow_parsed_packets 4
+expect netflow_unknown_templates 1
+expect netflow_dropped 3
+expect netflow_last_result 4
+nf_hex 0009000100000004000003e800000001000000000000000401000000
+expect netflow_packets 7
+expect netflow_malformed 1
+expect netflow_dropped 4
+expect netflow_last_result 2
+nf_hex 0005000100000000000003e8000000000000000100000000
+expect netflow_packets 8
+expect netflow_truncated 2
+expect netflow_dropped 5
+expect netflow_last_result 3
+nf_hex 0005000100000000000003e8000000000000000100000000c0a80102c0a8016400000000000100020000004000000000000003e8000007d000000000000000000000000000000000 3055
+expect netflow_packets 8
+expect netflow_flow_records 4
+expect netflow_dropped 5
+netflow
+
+sysex_out
+usb stall
+sysex F07D4E4601F7
+sysex F07D4E4601F7
+sysex F07D4E4601F7
+sysex F07D4E4601F7
+sysex F07D4E4601F7
+expect netflow_sysex_dropped 1
+sysex_out
+usb read
+wait 20
+sysex F07D4E4601F7
+wait 20
+expect_sysex F07D4E46010800000000040000000004000000000100000000030000000001000000000100000000000000000000000000000100000000010000000002000000000500000000020220050C0000000000050000000040380200000300000000F7
+sysex_out
+
+nf_saturate
+sysex_out
+usb read
+wait 20
+sysex F07D4E4601F7
+wait 20
+expect_sysex F07D4E46017F7F7F7F0F7F7F7F7F0F7F7F7F7F0F7F7F7F7F0F7F7F7F7F0F7F7F7F7F0F7F7F7F7F0F7F7F7F7F0F7F7F7F7F0F7F7F7F7F0F7F7F7F7F0F7F7F7F7F0F7F7F7F7F0F020220050C0000000000050000000040380200000300000000F7
+sysex_out
+nf_scope_test
+expect netflow_scope_failed 0
+expect netflow_packets 0
+
+wifi_ping 56
+wait 4
+expect net_played 1
+expect net_payload 56
+expect air_echo_replies 1
+expect air_echo_bad 0
+expect netflow_packets 0
+expect netflow_flow_records 0
+wait 230
+expect net_gate 0

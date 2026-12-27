@@ -23,6 +23,7 @@
 #include "fastmath.h"
 #include "engine.h"
 #include "fm1-base/wifi/wifi_ip.h"
+#include "netflow.h"
 #include "netwatch.h"
 
 #define SET_MAGIC 0x32574F46u            /* "FOW2" (0.4): the settings record; FOW1 (0.1 .. 0.3) is taken over */
@@ -272,9 +273,90 @@ static void netwatch_on_echo(const wifi_ip_echo_event_t *event, void *ctx)
     (void)netwatch_queue_push(&nw.q, &ev);
 }
 
-void app_wifi_attach(struct wifi_ip *wip)
+static netflow_t netflow;
+static struct wifi_ip *netflow_ip;
+#ifdef PLAT_HOST
+static unsigned nf_host_bind_test, nf_host_bind_failed, nf_host_sysex_dropped, nf_host_scope_failed;
+#endif
+
+static void netwatch_on_udp(int64_t now_us, uint32_t src_ip, uint16_t src_port, uint32_t dst_ip, uint16_t dst_port,
+                            const uint8_t *p, uint32_t n)
 {
+    (void)dst_ip;
+    if (dst_port == NETFLOW_UDP_PORT)
+        (void)netflow_datagram_at(&netflow, src_ip, src_port, p, n,
+                                  now_us > 0 ? (uint64_t)now_us / 1000u : 0u);
+}
+
+void app_wifi_udp(void *ctx, int64_t now_us, uint32_t src_ip, uint16_t src_port, uint32_t dst_ip, uint16_t dst_port,
+                  const uint8_t *p, uint32_t n)
+{
+    if (ctx && ctx == netflow_ip)
+        netwatch_on_udp(now_us, src_ip, src_port, dst_ip, dst_port, p, n);
+}
+
+void app_wifi_attach(struct wifi_ip *wip, int collector)
+{
+    netflow_ip = 0;
+    netflow_init(&netflow);
     wifi_ip_set_echo_event_handler(wip, netwatch_on_echo, 0);
+    if (!collector || wip->ap)
+        return;
+    wip->ctx = wip;
+    if (wifi_ip_bind(wip, NETFLOW_UDP_PORT) == 0)
+        netflow_ip = wip;
+}
+
+static void netflow_put32(uint8_t *p, uint32_t v)
+{
+    uint32_t i;
+    for (i = 0; i < 5u; i++)
+        p[i] = (uint8_t)(v >> (7u * i) & 127u);
+}
+
+int app_sysex(const uint8_t *p, uint32_t n)
+{
+    uint8_t out[6u + 18u * 5u];
+    const netflow_stats_t *s;
+    uint32_t v[18], i;
+    if (n != 4u || p[0] != 0x7Du || p[1] != 0x4Eu || p[2] != 0x46u || p[3] != 1u)
+        return 0;
+    if (plat_sysex_room() < sizeof out) {
+#ifdef PLAT_HOST
+        nf_host_sysex_dropped++;
+#endif
+        return 1;
+    }
+    s = netflow_stats(&netflow);
+    v[0] = s->received_packets;
+    v[1] = s->parsed_packets;
+    v[2] = s->parsed_flow_records;
+    v[3] = s->v5_flow_records;
+    v[4] = s->v9_flow_records;
+    v[5] = s->template_records;
+    v[6] = s->unsupported_packets;
+    v[7] = s->unsupported_templates;
+    v[8] = s->options_flowsets;
+    v[9] = s->unknown_templates;
+    v[10] = s->malformed_packets;
+    v[11] = s->truncated_packets;
+    v[12] = s->dropped_packets;
+    v[13] = s->exporter_ip;
+    v[14] = s->source_id;
+    v[15] = s->last_version;
+    v[16] = s->exporter_port;
+    v[17] = s->last_result;
+    out[0] = 0xF0u;
+    out[1] = 0x7Du;
+    out[2] = 0x4Eu;
+    out[3] = 0x46u;
+    out[4] = 1u;
+    for (i = 0; i < 18u; i++)
+        netflow_put32(out + 5u + i * 5u, v[i]);
+    out[sizeof out - 1u] = 0xF7u;
+    if (plat_sysex_room() >= sizeof out)
+        (void)plat_sysex_send(out, sizeof out);
+    return 1;
 }
 
 static void netwatch_drain(uint32_t now)
@@ -297,8 +379,89 @@ static void netwatch_drain(uint32_t now)
 }
 
 #ifdef PLAT_HOST
+static void nf_host_bind_rx(void *ctx, uint32_t src_ip, uint16_t src_port, const uint8_t *p, uint32_t n, int64_t at_us)
+{
+    (void)ctx, (void)src_ip, (void)src_port, (void)p, (void)n, (void)at_us;
+}
+static void nf_host_scope_test(void)
+{
+    uint8_t packet[72];
+    uint32_t mode;
+    memset(packet, 0, sizeof packet);
+    packet[1] = 5;
+    packet[3] = 1;
+    nf_host_scope_failed = 0;
+    for (mode = 1u; mode <= WIFI_IP_IBSS; mode++) {
+        static struct wifi_ip ip;
+        if (mode == 1u)
+            wifi_ip_ap_init(&ip, (const uint8_t[]){2, 0, 0, 0, 0, 1}, 0x0A000001u, 0);
+        else
+            wifi_ip_ibss_init(&ip, (const uint8_t[]){2, 0, 0, 0, 0, 1}, (const uint8_t[]){2, 0, 0, 0, 0, 2}, 0xA9FE0001u, 0);
+        app_wifi_attach(&ip, 1);
+        app_wifi_udp(&ip, 0, 0x0A000002u, 40000u, 0x0A000001u, NETFLOW_UDP_PORT, packet, sizeof packet);
+        nf_host_scope_failed += !!netflow_ip || wifi_ip_bound(&ip, NETFLOW_UDP_PORT) || netflow.stats.received_packets != 0;
+    }
+}
+static void nf_host_saturate(void)
+{
+    uint32_t *const counters[] = {
+        &netflow.stats.received_packets, &netflow.stats.parsed_packets, &netflow.stats.parsed_flow_records,
+        &netflow.stats.v5_flow_records, &netflow.stats.v9_flow_records, &netflow.stats.template_records,
+        &netflow.stats.unsupported_packets, &netflow.stats.unsupported_templates, &netflow.stats.options_flowsets,
+        &netflow.stats.unknown_templates, &netflow.stats.malformed_packets, &netflow.stats.truncated_packets,
+        &netflow.stats.dropped_packets
+    };
+    uint32_t i;
+    for (i = 0; i < sizeof counters / sizeof counters[0]; i++)
+        *counters[i] = UINT32_MAX;
+}
+static void netflow_host_query(void)
+{
+    const netflow_stats_t *s = netflow_stats(&netflow);
+    printf("netflow packets %u parsed %u flows %u v5 %u v9 %u templates %u "
+           "unsupported %u templates_unsupported %u options %u unknown %u "
+           "malformed %u truncated %u dropped %u version %u exporter %08X "
+           "port %u source %u result %u\n",
+           s->received_packets, s->parsed_packets, s->parsed_flow_records,
+           s->v5_flow_records, s->v9_flow_records, s->template_records,
+           s->unsupported_packets, s->unsupported_templates, s->options_flowsets,
+           s->unknown_templates, s->malformed_packets, s->truncated_packets,
+           s->dropped_packets, s->last_version, s->exporter_ip,
+           s->exporter_port, s->source_id, s->last_result);
+    fflush(stdout);
+}
+
 int app_host_cmd(const char *what, const char *a, const char *b, const char *c, const char *d)
 {
+    if (!strcmp(what, "netflow")) {
+        netflow_host_query();
+        return 1;
+    }
+    if (!strcmp(what, "nf_scope_test")) {
+        nf_host_scope_test();
+        return 1;
+    }
+    if (!strcmp(what, "nf_saturate")) {
+        nf_host_saturate();
+        return 1;
+    }
+    if (!strcmp(what, "nf_bind_test")) {
+        static const uint16_t ports[5] = {40001u, 40002u, 40003u, 40004u, 40005u};
+        uint32_t i;
+        nf_host_bind_test = 0;
+        nf_host_bind_failed = 0;
+        for (i = 0; i < 4u; i++) {
+            if (plat_net_udp_open(ports[i], nf_host_bind_rx, 0) != 0)
+                break;
+            nf_host_bind_test++;
+        }
+        nf_host_bind_failed = plat_net_udp_open(ports[4], nf_host_bind_rx, 0) != 0;
+        if (!nf_host_bind_failed)
+            plat_net_udp_close(ports[4]);
+        for (i = 0; i < 4u; i++)
+            plat_net_udp_close(ports[i]);
+        return 1;
+    }
     if (!strcmp(what, "nw_ping")) {
         wifi_ip_echo_event_t ev = {
             (uint32_t)strtoul(b, 0, 0),
@@ -318,6 +481,28 @@ int app_host_cmd(const char *what, const char *a, const char *b, const char *c, 
     if (!strcmp(what, "nw_clear")) {
         eng_note_off(NET_KEY);
         memset(&nw, 0, sizeof nw);
+        return 1;
+    }
+    if (!strcmp(what, "nf_hex")) {
+        uint8_t packet[640];
+        unsigned long port;
+        uint32_t len = 0;
+        while (a[0] && a[1] && len < sizeof packet) {
+            unsigned v;
+            char byte[3] = {a[0], a[1], 0};
+            if (sscanf(byte, "%2x", &v) != 1)
+                return 1;
+            packet[len++] = (uint8_t)v;
+            a += 2;
+        }
+        if (a[0])
+            return 1;
+        port = b && b[0] ? strtoul(b, 0, 0) : NETFLOW_UDP_PORT;
+        if (!port || port > 65535u || !netflow_ip || !netflow_ip->udp_rx ||
+            !wifi_ip_bound(netflow_ip, NETFLOW_UDP_PORT))
+            return 1;
+        netflow_ip->udp_rx(netflow_ip->ctx, 0, 0xC0A80102u, 40000u, netflow_ip->ip,
+                           (uint16_t)port, packet, len);
         return 1;
     }
     (void)c, (void)d;
@@ -2468,6 +2653,58 @@ void app_backup_restored(void)
 #ifdef PLAT_HOST
 int app_expect(const char *what, int *got)
 {
+    if (!strncmp(what, "netflow_", 8)) {
+        const netflow_stats_t *s = netflow_stats(&netflow);
+        if (!strcmp(what, "netflow_bind_sockets"))
+            *got = (int)nf_host_bind_test;
+        else if (!strcmp(what, "netflow_bind_failed"))
+            *got = (int)nf_host_bind_failed;
+        else if (!strcmp(what, "netflow_scope_failed"))
+            *got = (int)nf_host_scope_failed;
+        else if (!strcmp(what, "netflow_bind_capacity"))
+            *got = WIFI_IP_PORTS;
+        else if (!strcmp(what, "netflow_sysex_dropped"))
+            *got = (int)nf_host_sysex_dropped;
+        else if (!strcmp(what, "netflow_packets"))
+            *got = (int)s->received_packets;
+        else if (!strcmp(what, "netflow_parsed_packets"))
+            *got = (int)s->parsed_packets;
+        else if (!strcmp(what, "netflow_flow_records"))
+            *got = (int)s->parsed_flow_records;
+        else if (!strcmp(what, "netflow_v5_records"))
+            *got = (int)s->v5_flow_records;
+        else if (!strcmp(what, "netflow_v9_records"))
+            *got = (int)s->v9_flow_records;
+        else if (!strcmp(what, "netflow_templates"))
+            *got = (int)s->template_records;
+        else if (!strcmp(what, "netflow_unsupported"))
+            *got = (int)s->unsupported_packets;
+        else if (!strcmp(what, "netflow_unsupported_templates"))
+            *got = (int)s->unsupported_templates;
+        else if (!strcmp(what, "netflow_options"))
+            *got = (int)s->options_flowsets;
+        else if (!strcmp(what, "netflow_unknown_templates"))
+            *got = (int)s->unknown_templates;
+        else if (!strcmp(what, "netflow_malformed"))
+            *got = (int)s->malformed_packets;
+        else if (!strcmp(what, "netflow_truncated"))
+            *got = (int)s->truncated_packets;
+        else if (!strcmp(what, "netflow_dropped"))
+            *got = (int)s->dropped_packets;
+        else if (!strcmp(what, "netflow_last_version"))
+            *got = s->last_version;
+        else if (!strcmp(what, "netflow_exporter_ip"))
+            *got = (int)s->exporter_ip;
+        else if (!strcmp(what, "netflow_exporter_port"))
+            *got = s->exporter_port;
+        else if (!strcmp(what, "netflow_source_id"))
+            *got = (int)s->source_id;
+        else if (!strcmp(what, "netflow_last_result"))
+            *got = s->last_result;
+        else
+            return 0;
+        return 1;
+    }
     if (!strncmp(what, "km", 2) && what[2] >= '0' && what[2] <= '3')
         *got = KM[what[2] - '0'];
     else if (!strcmp(what, "preset"))

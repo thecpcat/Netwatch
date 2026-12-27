@@ -48,4 +48,9 @@ void app_host_ms(void);
 int app_expect(const char *what, int *got);
 #define APP_WIFI_HOOK 1
 struct wifi_ip;
-void app_wifi_attach(struct wifi_ip *ip);
+void app_wifi_attach(struct wifi_ip *ip, int collector);
+void app_wifi_udp(void *ctx, int64_t now_us, uint32_t src_ip, uint16_t src_port, uint32_t dst_ip, uint16_t dst_port,
+                  const uint8_t *p, uint32_t n);
+#define APP_SYSEX
+#define APP_SYSEX_ECHO 2
+int app_sysex(const uint8_t *p, uint32_t n);
