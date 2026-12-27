@@ -286,6 +286,68 @@ static void v9_redefinition_and_rollback(void)
     CHECK(c.next_template == next && c.stats.template_records == before_templates);
     CHECK(c.stats.parsed_flow_records == before_flows && c.stats.last_sequence == 4);
 }
+static void test_delayed(void)
+{
+    netflow_t c;
+    netflow_template_t before[NETFLOW_V9_TEMPLATE_CAP];
+    uint8_t p[512];
+    uint32_t n, at, i;
+    netflow_init(&c);
+    n = v9(p, 1, 1, 10);
+    n += template8or16(p + n, 256, 8);
+    CHECK(netflow_datagram(&c, 1, 2, p, n) == NETFLOW_RX_SUPPORTED);
+    CHECK(c.templates[0].record_length == 8);
+    n = v9(p, 1, 2, 10);
+    n += data8or16(p + n, 256, 8);
+    CHECK(netflow_datagram(&c, 1, 2, p, n) == NETFLOW_RX_SUPPORTED);
+    CHECK(c.stats.v9_flow_records == 1);
+    memcpy(before, c.templates, sizeof before);
+    n = v9(p, 2, 3, 10);
+    at = n;
+    at += flowset(p + at, 0, 17, 0);
+    put16(p + n + 4, 256);
+    at += data8or16(p + at, 256, 8);
+    CHECK(netflow_datagram(&c, 1, 2, p, at) == NETFLOW_RX_DROPPED);
+    for (i = 0; i < NETFLOW_V9_TEMPLATE_CAP; i++)
+        CHECK(memcmp(&c.templates[i], &before[i], sizeof before[i]) == 0);
+    CHECK(c.stats.unknown_templates == 1);
+    CHECK(c.stats.unsupported_templates == 1);
+    CHECK(c.stats.v9_flow_records == 1);
+    CHECK(c.stats.parsed_packets == 3);
+    CHECK(c.stats.template_records == 1);
+    n = v9(p, 1, 4, 10);
+    n += data8or16(p + n, 256, 8);
+    CHECK(netflow_datagram(&c, 1, 2, p, n) == NETFLOW_RX_SUPPORTED);
+    CHECK(c.stats.v9_flow_records == 2);
+    memcpy(before, c.templates, sizeof before);
+    n = v9(p, 3, 5, 10);
+    at = n;
+    at += template8or16(p + at, 256, 16);
+    at += flowset(p + at, 0, 17, 0);
+    at += data8or16(p + at, 256, 8);
+    CHECK(netflow_datagram(&c, 1, 2, p, at) == NETFLOW_RX_DROPPED);
+    for (i = 0; i < NETFLOW_V9_TEMPLATE_CAP; i++)
+        CHECK(memcmp(&c.templates[i], &before[i], sizeof before[i]) == 0);
+    CHECK(c.stats.unknown_templates == 2);
+    CHECK(c.stats.unsupported_templates == 2);
+    CHECK(c.stats.v9_flow_records == 2);
+    CHECK(c.stats.malformed_packets == 0);
+    CHECK(c.stats.template_records == 1);
+    n = v9(p, 1, 6, 10);
+    n += data8or16(p + n, 256, 16);
+    CHECK(netflow_datagram(&c, 1, 2, p, n) == NETFLOW_RX_SUPPORTED);
+    CHECK(c.stats.malformed_packets == 0);
+    CHECK(c.templates[0].record_length == 8);
+    CHECK(c.stats.v9_flow_records == 4);
+    n = v9(p, 1, 7, 10);
+    n += data8or16(p + n, 256, 8);
+    CHECK(netflow_datagram(&c, 1, 2, p, n) == NETFLOW_RX_SUPPORTED);
+    CHECK(c.stats.v9_flow_records == 5);
+    n = v9(p, 1, 8, 10);
+    n += template8or16(p + n, 256, 16);
+    CHECK(netflow_datagram(&c, 1, 2, p, n) == NETFLOW_RX_SUPPORTED);
+    CHECK(c.templates[0].record_length == 16);
+}
 static void counter_saturation(void)
 {
     netflow_t c;
@@ -379,6 +441,8 @@ int main(void)
     v9_expiry_rollback_and_limits();
     printf("phase redefinition\n");
     v9_redefinition_and_rollback();
+    printf("phase delayed\n");
+    test_delayed();
     printf("phase saturation\n");
     counter_saturation();
     printf("phase mutations\n");

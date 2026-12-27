@@ -82,7 +82,8 @@ static int width_of(const netflow_t *c, uint32_t ip, uint32_t source, uint16_t i
     return 0;
 }
 static netflow_result_t definition(netflow_t *c, uint32_t ip, uint32_t source, const uint8_t *p, uint32_t n,
-                                   template_memory *memory, uint32_t *memory_count, v9_totals *totals)
+                                   template_memory *memory, template_memory *delayed,
+                                   uint32_t *memory_count, v9_totals *totals)
 {
     uint32_t at = 4u, count = 0;
     (void)c;
@@ -91,8 +92,9 @@ static netflow_result_t definition(netflow_t *c, uint32_t ip, uint32_t source, c
     if (n == 4u)
         return NETFLOW_RX_MALFORMED;
     while (at < n) {
-        uint32_t width = 0, bytes, k;
+        uint32_t width = 0, bytes, k, slot;
         uint16_t id, fields;
+        template_memory *mem;
         if (n - at < 4u)
             return NETFLOW_RX_MALFORMED;
         id = u16be(p + at);
@@ -100,30 +102,35 @@ static netflow_result_t definition(netflow_t *c, uint32_t ip, uint32_t source, c
         bytes = (uint32_t)fields * 4u;
         if (id < 256u || !fields || bytes > n - at - 4u)
             return NETFLOW_RX_MALFORMED;
+        for (k = 0; k < fields; k++) {
+            uint16_t field_length = u16be(p + at + 6u + k * 4u);
+            if (!field_length || (uint32_t)field_length > (uint32_t)UINT16_MAX - width)
+                return NETFLOW_RX_MALFORMED;
+            width += field_length;
+        }
+        slot = *memory_count;
+        for (k = 0; k < slot; k++)
+            if (memory[k].id == id)
+                break;
+        if (k == slot) {
+            if (slot >= NETFLOW_V9_TEMPLATE_CAP)
+                return NETFLOW_RX_MALFORMED;
+            *memory_count = slot + 1u;
+        }
+        mem = &memory[k];
+        mem->id = id;
         if (fields > NETFLOW_V9_FIELD_CAP) {
             totals->dropped = 1;
             add32(&totals->unsupported_templates, 1u);
+            mem->data = 0;
+            mem->width = 0;
+            mem->fields = 0;
         } else {
-            uint32_t slot = *memory_count;
-            for (k = 0; k < fields; k++) {
-                uint16_t field_length = u16be(p + at + 6u + k * 4u);
-                if (!field_length || (uint32_t)field_length > (uint32_t)UINT16_MAX - width)
-                    return NETFLOW_RX_MALFORMED;
-                width += field_length;
-            }
-            for (k = 0; k < slot; k++)
-                if (memory[k].id == id)
-                    break;
-            if (k == slot) {
-                if (slot >= NETFLOW_V9_TEMPLATE_CAP)
-                    return NETFLOW_RX_MALFORMED;
-                *memory_count = slot + 1u;
-            }
-            memory[k].data = p + at;
-            memory[k].id = id;
-            memory[k].width = (uint16_t)width;
-            memory[k].fields = fields;
+            mem->data = p + at;
+            mem->width = (uint16_t)width;
+            mem->fields = fields;
         }
+        delayed[k] = *mem;
         at += 4u + bytes;
         count++;
     }
@@ -131,22 +138,28 @@ static netflow_result_t definition(netflow_t *c, uint32_t ip, uint32_t source, c
         add32(&totals->templates, count);
     return count ? NETFLOW_RX_SUPPORTED : NETFLOW_RX_MALFORMED;
 }
-static void commit_templates(netflow_t *c, uint32_t ip, uint32_t source, const template_memory *memory, uint32_t memory_count)
+static void commit_templates(netflow_t *c, uint32_t ip, uint32_t source,
+                                    template_memory *memory, template_memory *delayed, uint32_t memory_count)
 {
     uint32_t i, k;
     for (i = 0; i < memory_count; i++) {
-        netflow_template_t *t = find_template(c, ip, source, memory[i].id, 1);
-        for (k = 0; k < memory[i].fields; k++) {
-            t->fields[k].type = u16be(memory[i].data + 4u + k * 4u);
-            t->fields[k].length = u16be(memory[i].data + 6u + k * 4u);
+        const template_memory *mem = delayed[i].id ? &delayed[i] : &memory[i];
+        netflow_template_t *t;
+        if (!mem->fields)
+            continue;
+        t = find_template(c, ip, source, mem->id, 1);
+        for (k = 0; k < mem->fields; k++) {
+            t->fields[k].type = u16be(mem->data + 4u + k * 4u);
+            t->fields[k].length = u16be(mem->data + 6u + k * 4u);
         }
-        t->field_count = (uint8_t)memory[i].fields;
-        t->record_length = memory[i].width;
+        t->field_count = (uint8_t)mem->fields;
+        t->record_length = mem->width;
         t->expires_ms = c->now_ms + 1800000ULL;
     }
 }
 static netflow_result_t check_v9(netflow_t *c, const uint8_t *p, uint32_t n,
-                                 template_memory *memory, uint32_t *memory_count, v9_totals *totals)
+                                 template_memory *memory, template_memory *delayed,
+                                 uint32_t *memory_count, v9_totals *totals)
 {
     uint32_t at = NETFLOW_V9_HEADER_LEN, flowsets = u16be(p + 2u), i;
     uint32_t ip = c->stats.exporter_ip, source = c->stats.source_id;
@@ -166,7 +179,7 @@ static netflow_result_t check_v9(netflow_t *c, const uint8_t *p, uint32_t n,
             return NETFLOW_RX_TRUNCATED;
         body = length - 4u;
         if (!id) {
-            r = definition(c, ip, source, p + at, length, memory, memory_count, totals);
+            r = definition(c, ip, source, p + at, length, memory, delayed, memory_count, totals);
             if (r != NETFLOW_RX_SUPPORTED)
                 return r;
         } else if (id == 1u) {
@@ -248,14 +261,21 @@ netflow_result_t netflow_datagram_at(netflow_t *c, uint32_t exporter_ip, uint16_
             }
         } else {
             template_memory memory[NETFLOW_V9_TEMPLATE_CAP];
+            template_memory delayed[NETFLOW_V9_TEMPLATE_CAP];
             v9_totals totals;
             uint32_t memory_count = 0;
             memset(&totals, 0, sizeof totals);
             memset(memory, 0, sizeof memory);
+            memset(delayed, 0, sizeof delayed);
             c->stats.source_id = u32be(data + 16u);
-            r = check_v9(c, data, length, memory, &memory_count, &totals);
-            if (r == NETFLOW_RX_SUPPORTED)
-                commit_templates(c, c->stats.exporter_ip, c->stats.source_id, memory, memory_count);
+            r = check_v9(c, data, length, memory, delayed, &memory_count, &totals);
+            if (r == NETFLOW_RX_SUPPORTED) {
+                uint32_t i;
+                for (i = 0; i < memory_count; i++)
+                    if (!memory[i].fields)
+                        totals.templates--;
+                commit_templates(c, c->stats.exporter_ip, c->stats.source_id, memory, delayed, memory_count);
+            }
             templates = r == NETFLOW_RX_DROPPED ? 0 : totals.templates;
             if (r == NETFLOW_RX_SUPPORTED || r == NETFLOW_RX_DROPPED) {
                 records = totals.records;
