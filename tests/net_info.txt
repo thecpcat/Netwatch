@@ -1,0 +1,93 @@
+wait 4500
+expect net_screen 0
+expect net_log_count 0
+expect net_pairwise 0
+expect net_group 0
+tap REC
+wait 100
+expect net_screen 1
+expect net_log_count 0
+expect net_pairwise 0
+expect net_group 0
+tap REC
+wait 100
+expect net_screen 0
+nw_ping 0 3232235777 0
+wait 300
+nw_ping 56 3232235778 1
+wait 300
+nw_ping 128 3232235779 2
+wait 300
+nw_ping 448 3232235780 3
+wait 300
+expect net_played 4
+expect net_dropped 0
+expect net_queue 0
+expect net_gate 0
+expect net_log_count 3
+expect net_ip0 3232235780
+expect net_len0 448
+expect net_ip1 3232235779
+expect net_len1 128
+expect net_ip2 3232235778
+expect net_len2 56
+tap REC
+wait 100
+expect net_screen 1
+expect memory 0
+shot net-info.png
+press REC
+wait 50
+expect net_screen 1
+wait 1050
+release REC
+wait 100
+expect net_screen 1
+expect net_gate 0
+expect net_sounding 0
+tap REC
+wait 100
+expect net_screen 0
+shot net-city.png
+wifi_net Netwatch-test test-password 6
+wait 4000
+wifi join Netwatch-test test-password
+wait 8000
+expect wifi_state 5
+expect wifi_ip_last 2
+expect net_pairwise 4
+expect net_group 4
+expect net_mac0 >0
+expect net_mac5 >0
+tap REC
+wait 100
+expect net_screen 1
+expect net_played 4
+wifi_ping 56
+wait 10
+expect net_played 5
+expect net_gate 1
+expect net_log_count 3
+expect net_ip0 3232235778
+expect net_len0 56
+expect air_echo_replies 1
+expect air_echo_bad 0
+wifi_ping 64
+wait 10
+expect net_played 5
+expect net_log_count 3
+expect net_ip0 3232235778
+expect net_len0 64
+expect net_len1 56
+expect net_len2 448
+expect air_echo_replies 2
+expect air_echo_bad 0
+shot net-info-connected.png
+wait 500
+expect net_played 6
+expect net_gate 0
+expect net_note 51
+tap REC
+wait 100
+expect net_screen 0
+expect net_log_count 3

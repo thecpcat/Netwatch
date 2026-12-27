@@ -37,7 +37,7 @@ slowly and it stops for a few detents on each one, whose name lights up.
 - **STORY**: a night told over 24 minutes, 19:00 to 07:00, with a clock in the corner. Dusk, the night, rain, the storm at one, the storm passing, dawn. RAIN is how wild the night gets at most. TIME moves the clock.
 - **LOGS**: now and then a short line typed after the place (our own lines).
 - **CUES** (ENV): SAVE keeps what sounds as a cue (up to 8). CUE plays one, sliding into it over FADE; AUTO moves through them every HOLD seconds. SAVE held 1 s on the page: every cue cleared.
-- **MEMORY** (REC tapped): the last 3 seconds frozen into a cloud you play over; again: it fades.
+- **NET INFO** (REC tapped): the station's IPv4 address and MAC, the access point, the pairwise and group ciphers, and the last three incoming ICMP Echo Requests. Again: the city. REC no longer controls MEMORY; held 1 s it still lets every note go.
 - **The controls, drawn**: HOME twice.
 - The keys show the scale with FOLLOW: its notes half lit, the root bright, the low split glowing. FOLLOW turns the split on. EPIC's fifth stays in the scale.
 - RAIN CITY is gone; LAST SUNRISE is a new, brighter sound.
@@ -93,7 +93,7 @@ the panel can be played from there too. Nothing to set on the FM-1.
 | FX | The WORLD page: CITY, STORY, LOGS, TIME |
 | ENV | The CUES page: CUE, FADE, HOLD, AUTO |
 | SAVE | What sounds kept as a cue |
-| REC | MEMORY (held 1 s: every note let go) |
+| REC | NET INFO; again: back (held 1 s: every note let go) |
 | HOME twice | The controls, drawn |
 | HOME | Back to the main page |
 | OCT- / OCT+ | The octave |

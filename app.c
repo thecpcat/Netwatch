@@ -16,7 +16,7 @@
  *   PLAY            DRONE: every note stays (a key with no key down on its side starts a new chord), a deep root
  *   SEQ             LOW HOLD: the low split's notes stay (a new low note replaces them); the right hand plays free
  *   ARP             EPIC: root, fifth and octave from one finger
- *   REC held 1 s    every note let go
+ *   REC             NET INFO (again: back); held 1 s: every note let go
  * The melody: with the split on and FOLLOW on, the right hand plays in SCALE from the low split's note (the lowest
  * that sounds, or the last one): SNAP moves every key to the scale's note at or below it, WHITE puts the scale on the
  * white keys (the black keys rest). */
@@ -242,10 +242,16 @@ static void settings_save(void)
 static void sound(void);                 /* (after the night: RAIN follows it) */
 
 #define NET_KEY 40000u
+#define NET_LOG_N 3u
+typedef struct {
+    uint32_t src_ip;
+    uint16_t payload_len;
+} netwatch_log_t;
 static struct {
     netwatch_queue_t q;
+    netwatch_log_t log[NET_LOG_N];
     uint32_t note_at, last_note;
-    uint32_t played, last_len;
+    uint32_t played, last_len, log_count;
     uint8_t sounding;
 } nw;
 
@@ -257,6 +263,12 @@ static void netwatch_on_echo(const wifi_ip_echo_event_t *event, void *ctx)
     ev.payload_len = event->payload_len;
     ev.sequence = event->sequence;
     ev.now_us = event->now_us;
+    nw.log[2] = nw.log[1];
+    nw.log[1] = nw.log[0];
+    nw.log[0].src_ip = ev.src_ip;
+    nw.log[0].payload_len = ev.payload_len;
+    if (nw.log_count < NET_LOG_N)
+        nw.log_count++;
     (void)netwatch_queue_push(&nw.q, &ev);
 }
 
@@ -423,6 +435,7 @@ static struct {
     uint8_t kvel[NKEYS];
     uint32_t ptime[NKEYS], pcount;       /* the order the keys went down (MONO goes back to the last one held) */
     uint8_t memory;                      /* MEMORY: the last seconds frozen */
+    uint8_t net_info;
     uint8_t sheet;                       /* the controls drawn over the screen (HOME twice) */
     uint32_t home_last;
     int32_t story_off;                   /* the night: where it is, ms (the clock runs from 19:00) */
@@ -1398,11 +1411,13 @@ static void input(void)
         }
     }
     if (ui.rec_t) {
-        if (!(btn >> B_REC & 1u)) {      /* a tap: MEMORY, the last seconds frozen / let go */
+        if (!(btn >> B_REC & 1u)) {
             ui.rec_t = 0;
-            ui.memory = (uint8_t)!ui.memory;
-            eng_memory(ui.memory);
-            app_say("MEMORY", ui.memory ? "FROZEN" : "OFF");
+            ui.memory = 0;
+            eng_memory(0);
+            ui.net_info = ui.net_info ? 0u : 1u;
+            ui.scene_at = 0;
+            ui.redraw = 1;
         } else if (now - ui.rec_t >= 1000u) {
             ui.rec_t = 0;
             all_off();
@@ -2010,7 +2025,7 @@ static void draw_sheet(void)
     sheet_btn(4, 2, "PLAY", "DRONE", ui.drone);
     sheet_btn(62, 2, "SEQ", "LOW HOLD", ui.lowhold);
     sheet_btn(120, 2, "ARP", "EPIC", set.epic);
-    sheet_btn(178, 2, "REC", "MEMORY", ui.memory);
+    sheet_btn(178, 2, "REC", "NET INFO", ui.net_info);
     sheet_btn(4, 30, "OCT-/+", "OCTAVE", set.octave != 0);
     sheet_btn(62, 30, "REC 1s", "ALL OFF", 0);
     sheet_btn(120, 30, "HOME 1s", "RESET", 0);
@@ -2171,6 +2186,93 @@ static void intro_band(int32_t y0, int32_t h, uint32_t ms)
     cv_blit(0, (uint32_t)y0);
 }
 
+static void ipv4_text(uint32_t ip, char *s)
+{
+    char octet[4];
+    uint32_t i;
+    s[0] = 0;
+    for (i = 0; i < 4; i++) {
+        int_text((int32_t)(ip >> (24u - 8u * i) & 255u), octet);
+        if (i)
+            text_cat(s, ".");
+        text_cat(s, octet);
+    }
+}
+
+static void station_ip_text(uint32_t ip, char *s)
+{
+    ipv4_text(ip >> 24 | (ip >> 8 & 0xFF00u) | (ip << 8 & 0xFF0000u) | ip << 24, s);
+}
+
+static void mac_text(const uint8_t mac[6], char *s)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    uint32_t i;
+    for (i = 0; i < 6u; i++) {
+        s[i * 3u] = hex[mac[i] >> 4];
+        s[i * 3u + 1u] = hex[mac[i] & 15u];
+        s[i * 3u + 2u] = ':';
+    }
+    s[17] = 0;
+}
+
+static const char *cipher_text(uint8_t cipher)
+{
+    if (cipher == PLAT_WIFI_CIPHER_TKIP)
+        return "TKIP";
+    if (cipher == PLAT_WIFI_CIPHER_CCMP)
+        return "AES";
+    return "-";
+}
+
+static void draw_network(void)
+{
+    struct plat_wifi_sta_info st;
+    uint32_t i, ip = plat_wifi_ip();
+    const char *ssid = plat_wifi_ssid();
+    int ok = plat_wifi_sta_info(&st);
+    char address[16], mac[18];
+    station_ip_text(ip, address);
+    if (ok)
+        mac_text(st.mac, mac);
+    else {
+        mac[0] = 0;
+        text_cat(mac, "unavailable");
+    }
+    cv_begin(240, 120, C_BLACK);
+    cv_rect(3, 3, 234, 14, RGB(4, 4, 12));
+    cv_rect(3, 3, 2, 14, C_MAG);
+    cv_text(9, 4, &FONT_XS, "NET INFO", C_CYAN);
+    cv_text(234 - text_w(&FONT_XS, "REC:BACK"), 4, &FONT_XS, "REC:BACK", RGB(150, 140, 170));
+    for (i = 0; i < nw.log_count; i++) {
+        char line[40], payload[6];
+        line[0] = 0;
+        ipv4_text(nw.log[i].src_ip, address);
+        int_text(nw.log[i].payload_len, payload);
+        text_cat(line, address);
+        text_cat(line, " ");
+        text_cat(line, payload);
+        text_cat(line, " B");
+        cv_text(9, 20 + (int32_t)i * 15, &FONT_XS, "ping from", RGB(150, 140, 170));
+        cv_text(69, 20 + (int32_t)i * 15, &FONT_XS, line, i ? C_WHITE : C_AMBER);
+    }
+    if (!nw.log_count)
+        cv_text(9, 20, &FONT_XS, "wait for echo requests", RGB(100, 90, 130));
+    cv_text(9, 64, &FONT_XS, SCENE_NAME[film.scene], C_CYAN);
+    cv_rect(3, 74, 234, 1, RGB(50, 20, 65));
+    cv_text(9, 78, &FONT_XS, "IP", RGB(120, 100, 145));
+    cv_text(41, 78, &FONT_XS, address, C_CYAN);
+    cv_text(9, 88, &FONT_XS, "MAC", RGB(120, 100, 145));
+    cv_text(41, 88, &FONT_XS, mac, C_CYAN);
+    cv_text(9, 98, &FONT_XS, "AP", RGB(120, 100, 145));
+    cv_text(41, 98, &FONT_XS, ssid && ssid[0] ? ssid : "-", C_AMBER);
+    cv_text(9, 108, &FONT_XS, "P", RGB(120, 100, 145));
+    cv_text(25, 108, &FONT_XS, ok ? cipher_text(st.pairwise) : "-", C_CYAN);
+    cv_text(80, 108, &FONT_XS, "G", RGB(120, 100, 145));
+    cv_text(96, 108, &FONT_XS, ok ? cipher_text(st.group) : "-", C_CYAN);
+    cv_blit(0, 24);
+}
+
 static void draw_intro(uint32_t ms)
 {
     intro_band(0, 144, ms);
@@ -2306,6 +2408,14 @@ void app_frame(void)
         ui.head_redraw = 1;
     if ((now & 511u) < 20u)
         weather();
+    if (ui.net_info) {
+        if (now - ui.scene_at >= 200u || ui.net_info == 1u) {
+            ui.scene_at = now;
+            ui.net_info = 2;
+            draw_network();
+        }
+        return;
+    }
     if (ui.sheet) {                      /* the controls, drawn (a few times a second: what is on, live) */
         if (now - ui.scene_at >= 200u || ui.sheet == 1) {
             ui.scene_at = now;
@@ -2396,6 +2506,28 @@ int app_expect(const char *what, int *got)
         *got = ui.cue_cur;
     else if (!strcmp(what, "memory"))
         *got = ui.memory;
+    else if (!strcmp(what, "net_screen"))
+        *got = ui.net_info != 0;
+    else if (!strcmp(what, "net_log_count"))
+        *got = (int)nw.log_count;
+    else if (!strncmp(what, "net_ip", 6) && what[6] >= '0' && what[6] <= '2' && !what[7])
+        *got = (int)nw.log[what[6] - '0'].src_ip;
+    else if (!strncmp(what, "net_len", 7) && what[7] >= '0' && what[7] <= '2' && !what[8])
+        *got = nw.log[what[7] - '0'].payload_len;
+    else if (!strcmp(what, "net_sounding"))
+        *got = nw.sounding;
+    else if (!strcmp(what, "net_pairwise") || !strcmp(what, "net_group") ||
+             (!strncmp(what, "net_mac", 7) && what[7] >= '0' && what[7] <= '5' && !what[8])) {
+        struct plat_wifi_sta_info st;
+        if (!plat_wifi_sta_info(&st))
+            *got = -1;
+        else if (what[4] == 'p')
+            *got = st.pairwise;
+        else if (what[4] == 'g')
+            *got = st.group;
+        else
+            *got = st.mac[what[7] - '0'];
+    }
     else if (!strcmp(what, "sheet"))
         *got = ui.sheet;
     else if (!strcmp(what, "story"))

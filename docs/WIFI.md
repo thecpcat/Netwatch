@@ -1,6 +1,14 @@
 # Netwatch Wi-Fi and ICMP notes
 
-Netwatch is a full OFFWORLD fork. City/film, the keyboard, MIDI, settings, the sound engine and its controls remain in the build. There is no NetFlow listener, TCP/IP stack or new network UI in this prototype.
+Netwatch is a full OFFWORLD fork. City/film, the keyboard, MIDI, settings, the sound engine and its controls remain in the build. There is no NetFlow listener or TCP/IP stack. REC opens a read-only network-status screen.
+
+## REC network status
+
+A short REC press opens `NET INFO`; another returns to the city. It does not change the access point, credential store or radio mode. REC held for one second retains its existing all-notes-off behavior. The REC tap no longer toggles MEMORY: opening this view releases an already active MEMORY state without changing the other sound, scene or lighting controls.
+
+The top-left area used by scene captions carries the latest three accepted incoming Echo Requests as `ping from`, source IPv4 address and ICMP data bytes. The original scene caption remains visible beneath this history. Reception updates it independently of the 32-entry note queue, so the 220-ms note gate cannot remove screen entries. It is RAM-only, bounded to three records and initially empty after a reset; only the view refreshes while it is open.
+
+The remaining four rows show the current DHCP address, station MAC, access-point SSID and the station's selected pairwise (`P`) and group (`G`) ciphers. CCMP is labelled AES. The values come from the existing main-loop STA API; only the public MAC address and the two cipher identifiers are exposed. No key, PMK, nonce, password or key-storage register is read by drawing the screen. Unknown values use a dash (`-`); no missing or unsupported cipher state is inferred from a scan or an advertised security capability. The simulator's STA reports CCMP after the simulated WPA2 exchange. The generic host Wi-Fi stub returns a fixed documentation-only host MAC and CCMP for its simulated secured network, overrides being impossible for its open network. An address of `0.0.0.0` means no lease yet.
 
 ## Transport and timing
 
@@ -73,7 +81,7 @@ The platform dependency moved from OFFWORLD's original `b0c384b` to fm1-base `67
 
 ### Resource strategy
 
-Poll each IP service from the device main loop, enforce the IPv4 header limit and frame maximum before assembling a reply, and route station replies through the protected unicast sender. The final diagnostic firmware application is 238536 bytes and reports RAM code 4032/32768 bytes, RAM data+BSS 67588/98304 bytes and pool use 318368/344064 bytes; the installable package is 616895 bytes. The current maximum ICMP message is 512 bytes (504 data bytes), fitting its 576-byte frame buffer with the 32-byte 802.11/LLC and 20-byte IPv4 overhead. Host fixtures may synthesize equivalent local Wi-Fi frames; do not route them to a physical WLAN. No packet path allocates memory dynamically.
+Poll each IP service from the device main loop, enforce the IPv4 header limit and frame maximum before assembling a reply, and route station replies through the protected unicast sender. The current NET INFO firmware application is 249124 bytes and reports RAM code 4032/32768 bytes, RAM data+BSS 68212/98304 bytes and pool use 318368/344064 bytes; the installable package is 616895 bytes. The current maximum ICMP message is 512 bytes (504 data bytes), fitting its 576-byte frame buffer with the 32-byte 802.11/LLC and 20-byte IPv4 overhead. Host fixtures may synthesize equivalent local Wi-Fi frames; do not route them to a physical WLAN. No packet path allocates memory dynamically.
 
 ### Mapping and release
 
@@ -101,9 +109,10 @@ sh fm1-base/tests/wifi/run.sh
 X0X_FONTSET=terminus fm1-base/.venv/bin/python fm1-base/tools/build.py . --host
 X0X_FONTSET=terminus fm1-base/.venv/bin/python fm1-base/tools/build.py .
 build/host/netwatch_host tests/netwatch_host.txt build/host
+build/host/netwatch_host tests/net_info.txt build/tests/net-info
 ```
 
-The mapper passes 196786 checks over every possible 16-bit payload length, table boundaries, source independence, full queue, recovery, wrapping and invalid arguments. Sanitized Wi-Fi tests cover both STA and AP replies, addressing, identifiers, payload copying, header options, padding, truncation, bad length/checksums, fragments, wrong ICMP types, non-unicast destinations and transmit capacity. The host scenario sends actual ICMP requests through the simulated WPA2/DHCP network and validates four correct Echo Replies, no malformed replies, the event-to-note/release pipeline, a 32-entry full queue, 68 dropped events and recovery after draining. The five original OFFWORLD host scenarios—basic, split, glide, world and MIDI—also pass. These are host results, not radio or audible-hardware results.
+The mapper passes 196786 checks over every possible 16-bit payload length, table boundaries, source independence, full queue, recovery, wrapping and invalid arguments. Sanitized Wi-Fi tests cover both STA and AP replies, addressing, identifiers, payload copying, header options, padding, truncation, bad length/checksums, fragments, wrong ICMP types, non-unicast destinations and transmit capacity. The host scenario sends actual ICMP requests through the simulated WPA2/DHCP network and validates four correct Echo Replies, no malformed replies, the event-to-note/release pipeline, a 32-entry full queue, 68 dropped events and recovery after draining. The dedicated `net_info` scenario exercises physical REC down/up handling through the host button queue, a second tap back, the unchanged REC hold, three-entry packet retention, simulated DHCP/station status and label rendering. The five original OFFWORLD host scenarios—basic, split, glide, world and MIDI—also pass. These are host results, not radio or audible-hardware results.
 
 Hardware checks must be reported separately from host tests. An initial hardware attempt used the stock application updater and existing USB remote successfully. It sent 18 Association Requests and received one matching Association Response: `assoc 5a044fb0e4e2 sent 18 rx 1 status 41 parser 2`; `wifi status` remained `failed - 0.0.0.0`. Status 41 means invalid group cipher, before EAPOL or DHCP, so that response could not indicate a wrong passphrase. However, its `wifi found` security aggregate did not prove the selected BSSID's compatibility: the old manual request path could choose a same-SSID open or unsupported-security advertisement, even when another scan record classified the network as PSK. The initial result therefore could not establish that the selected AP's raw RSN matched the hard-coded station request, and no station-side root cause could be ruled out from it.
 
