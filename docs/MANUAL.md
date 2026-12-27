@@ -52,8 +52,8 @@ Each preset keeps its own knobs. Hold **HOME** for a second to reset the preset.
 | PLAY | **DRONE**: notes stay; a key with no key down starts a new chord; a deep root below |
 | SEQ | **LOW HOLD**: the low split's notes stay; a new low note replaces them |
 | ARP | **EPIC**: one finger plays root, fifth and octave |
-| REC (tap) | **MEMORY**: the last 3 seconds frozen into a floating cloud; again: it fades |
-| REC (hold 1 s) | Every note let go |
+| REC (tap) | **NET INFO**: station IP, MAC, AP/SSID, TKIP/AES and the last three incoming ICMP payloads; again: city |
+| REC (hold 1 s) | Every note let go; REC no longer controls MEMORY |
 | SAVE | What sounds now kept as a cue |
 | SEL | **SPLIT** page (again: back); hold SEL + a key: the split there |
 | GLO | **PRESSURE** page |

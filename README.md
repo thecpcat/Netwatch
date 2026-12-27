@@ -1,6 +1,8 @@
-# OFFWORLD
+# Netwatch
 
-A drone synth for the M-VAVE FM-1 by **swtdr34mz**, in the spirit of the great 80s sci-fi scores: colossal brass,
+Netwatch is a derivative of **OFFWORLD**, retaining its complete drone synth, city/film, controls and sound engine. It adds WPA2 station Wi-Fi and turns the payload length of incoming ICMP Echo Requests into bounded, queued C-minor-pentatonic notes while returning Echo Replies. See [Wi-Fi setup, mapping and validation status](docs/WIFI.md).
+
+OFFWORLD is a drone synth for the M-VAVE FM-1 by **swtdr34mz**, in the spirit of the great 80s sci-fi scores: colossal brass,
 endless reverb, rain on neon. Built on [fm1-base](https://github.com/charlesvestal/fm1-base) and
 [felucca-bsp](https://github.com/hugelton/felucca-bsp).
 
@@ -35,7 +37,7 @@ slowly and it stops for a few detents on each one, whose name lights up.
 - **STORY**: a night told over 24 minutes, 19:00 to 07:00, with a clock in the corner. Dusk, the night, rain, the storm at one, the storm passing, dawn. RAIN is how wild the night gets at most. TIME moves the clock.
 - **LOGS**: now and then a short line typed after the place (our own lines).
 - **CUES** (ENV): SAVE keeps what sounds as a cue (up to 8). CUE plays one, sliding into it over FADE; AUTO moves through them every HOLD seconds. SAVE held 1 s on the page: every cue cleared.
-- **MEMORY** (REC tapped): the last 3 seconds frozen into a cloud you play over; again: it fades.
+- **NET INFO** (REC tapped): the station's IPv4 address and MAC, the access point, the pairwise and group ciphers, and the last three incoming ICMP Echo Requests. Again: the city. REC no longer controls MEMORY; held 1 s it still lets every note go.
 - **The controls, drawn**: HOME twice.
 - The keys show the scale with FOLLOW: its notes half lit, the root bright, the low split glowing. FOLLOW turns the split on. EPIC's fifth stays in the scale.
 - RAIN CITY is gone; LAST SUNRISE is a new, brighter sound.
@@ -91,7 +93,7 @@ the panel can be played from there too. Nothing to set on the FM-1.
 | FX | The WORLD page: CITY, STORY, LOGS, TIME |
 | ENV | The CUES page: CUE, FADE, HOLD, AUTO |
 | SAVE | What sounds kept as a cue |
-| REC | MEMORY (held 1 s: every note let go) |
+| REC | NET INFO; again: back (held 1 s: every note let go) |
 | HOME twice | The controls, drawn |
 | HOME | Back to the main page |
 | OCT- / OCT+ | The octave |

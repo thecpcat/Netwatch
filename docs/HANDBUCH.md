@@ -55,7 +55,7 @@ Jedes Preset merkt sich seine eigenen Regler. **HOME** eine Sekunde halten setzt
 | PLAY | **DRONE**: Noten bleiben stehen, eine Taste ohne gedrückte Taste startet einen neuen Akkord; tiefer Grundton darunter |
 | SEQ | **LOW HOLD**: Die Noten des Low Split bleiben stehen, eine neue tiefe Note ersetzt sie |
 | ARP | **EPIC**: ein Finger spielt Grundton, Quinte und Oktave |
-| REC (antippen) | **MEMORY**: die letzten 3 Sekunden werden zu einer schwebenden Wolke eingefroren; nochmal: sie blendet aus |
+| REC (antippen) | **NET INFO**: IPv4, MAC, AP/SSID, TKIP/AES und die letzten drei ICMP-Pakete; nochmal: Stadt |
 | REC (1 s halten) | Alle Noten loslassen |
 | SAVE | Was gerade klingt, als Cue speichern |
 | SEL | Seite **SPLIT** (nochmal: zurück); SEL halten + Taste: der Split dort |

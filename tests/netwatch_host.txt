@@ -1,0 +1,81 @@
+wifi_net Netwatch-test test-password 6
+wait 4000
+wifi scan
+wait 2500
+expect wifi_found 1
+wifi join Netwatch-test test-password
+wait 8000
+expect wifi_state 5
+expect wifi_ip_last 2
+expect page 0
+expect net_played 0
+expect net_note 0
+expect net_gate 0
+expect net_dropped 0
+
+wifi_ping 0
+wait 4
+expect net_played 1
+expect net_payload 0
+expect net_note 48
+expect net_gate 1
+expect air_echo_replies 1
+expect air_echo_bad 0
+wait 230
+expect net_gate 0
+
+wifi_ping 56
+wait 4
+expect net_played 2
+expect net_payload 56
+expect net_note 48
+expect net_gate 1
+expect air_echo_replies 2
+wifi_ping 56
+wait 230
+expect net_played 3
+expect net_note 48
+expect air_echo_replies 3
+wifi_ping 64
+expect net_played 3
+wait 230
+expect net_played 4
+expect net_note 51
+expect net_gate 1
+expect air_echo_replies 4
+wait 230
+expect net_gate 0
+
+nw_ping 192 839390978 1
+wait 4
+expect net_played 5
+expect net_payload 192
+expect net_note 55
+nw_ping 192 167837954 2
+wait 4
+expect net_played 5
+expect net_queue 1
+wait 230
+expect net_played 6
+expect net_note 55
+wait 230
+expect net_gate 0
+
+nw_clear
+wait 1
+nw_flood 100 64
+expect net_queue 32
+expect net_dropped 68
+expect net_played 0
+wait 7500
+expect net_played 32
+expect net_queue 0
+expect net_dropped 68
+expect net_gate 0
+nw_flood 4 0
+expect net_queue 4
+expect net_dropped 68
+wait 1100
+expect net_played 36
+wait 230
+expect net_gate 0

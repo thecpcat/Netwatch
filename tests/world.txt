@@ -38,17 +38,15 @@ shot cues.png
 turn K1 -4
 wait 100
 expect cue 0
-# MEMORY: REC tapped freezes the last seconds
 key 7 down 100
 wait 1500
 key 7 up
 tap REC
-expect memory 1
-wav memory.wav
-wait 3000
-wavstop
-tap REC
+expect net_screen 1
 expect memory 0
+wait 300
+tap REC
+expect net_screen 0
 # HOME twice: the controls drawn; any button: back
 tap HOME
 tap HOME
