@@ -1,5 +1,5 @@
 # MIDI CC and PROGRAM CHANGE (the scheme of every swtdr34mz FM-1 firmware: CC 20-23 MAIN's knobs, then 4 a page)
-#   build/host/offworld_host tests/midi.txt build/host
+#   build/host/netwatch_host tests/midi.txt build/host
 wait 3200
 expect preset 0
 midi C0 02 00

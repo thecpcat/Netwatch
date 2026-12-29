@@ -12,10 +12,29 @@ int main(void)
 {
     static const uint32_t expected[15] = {48u, 51u, 53u, 55u, 58u, 60u, 63u, 65u, 67u, 70u, 72u, 75u, 77u, 79u, 82u};
     netwatch_queue_t q;
-    netwatch_event_t a = {0x0A000001u, 56u, 1u, 0};
-    netwatch_event_t b = {0xC0A801FFu, 56u, 1u, 0};
-    netwatch_event_t out = {0u, 0u, 0u, 0};
+    netwatch_event_t a = {0x0A000001u, 56u, 1u, 0, NETWATCH_EVENT_ICMP, 0u};
+    netwatch_event_t b = {0xC0A801FFu, 56u, 1u, 0, NETWATCH_EVENT_ICMP, 0u};
+    netwatch_event_t out = {0u, 0u, 0u, 0, NETWATCH_EVENT_ICMP, 0u};
     uint32_t i;
+    a.kind = NETWATCH_EVENT_DHCP;
+    a.detail = 2u;
+    CHK(netwatch_event_note(&a) == 45u);
+    a.detail = 5u;
+    CHK(netwatch_event_note(&a) == 57u);
+    a.detail = 6u;
+    CHK(netwatch_event_note(&a) == 36u);
+    a.kind = NETWATCH_EVENT_NETFLOW;
+    a.detail = 5u;
+    CHK(netwatch_event_note(&a) == 52u);
+    a.detail = 9u;
+    CHK(netwatch_event_note(&a) == 64u);
+    a.detail = 0u;
+    CHK(netwatch_event_note(&a) == 45u);
+    CHK(netwatch_event_note(0) == 48u);
+    a.kind = NETWATCH_EVENT_ICMP;
+    b.kind = NETWATCH_EVENT_ICMP;
+    out.kind = NETWATCH_EVENT_ICMP;
+    CHK(sizeof(a) >= 16u && sizeof(a) <= 24u && sizeof(q.entries) == 32u * sizeof(a) && sizeof(q) <= sizeof(q.entries) + 16u);
     for (i = 0; i < 65536u; i++) {
         uint32_t note = netwatch_note((uint16_t)i);
         int pc = (int)(note - 48u) % 12;
@@ -26,7 +45,6 @@ int main(void)
     CHK(netwatch_note(0u) == 48u && netwatch_note(63u) == 48u);
     CHK(netwatch_note(64u) == 51u && netwatch_note(895u) == 79u);
     CHK(netwatch_note(896u) == 82u && netwatch_note(65535u) == 82u);
-    CHK(sizeof(a) == 16u && sizeof(q.entries) == 32u * sizeof(a) && sizeof(q) <= sizeof(q.entries) + 16u);
     CHK(netwatch_queue_push(0, &a) == 0 && netwatch_queue_push(&q, 0) == 0);
     CHK(netwatch_queue_pop(0, &out) == 0 && netwatch_queue_pop(&q, 0) == 0);
     netwatch_queue_init(0);

@@ -1,13 +1,13 @@
-# OFFWORLD – Manual
+# Netwatch – Manual
 
-**A firmware for the M-VAVE FM-1 by swtdr34mz.**
+**A firmware for the M-VAVE FM-1.**
 A drone synth in the spirit of the great 80s science-fiction film scores: colossal brass, endless reverb, rain on
 neon. On the screen runs a film: a city at night that reacts to your playing.
 
 > Unofficial: not made, supported or checked by M-VAVE. Installing it replaces the FM-1's firmware and may void the
 > warranty. At your own risk.
 
-![OFFWORLD](img/page-main.png) ![The scenes](img/scenes.png)
+![Netwatch](img/page-main.png) ![The scenes](img/scenes.png)
 
 ---
 
@@ -17,7 +17,7 @@ neon. On the screen runs a film: a city at night that reacts to your playing.
 2. Turn **K1–K4**: SWELL, DRIFT, SPACE, RAIN. Turned slowly, each knob rests on good places (sweetspots), whose
    names light up.
 3. Press **PLAY** (DRONE): the notes stay, a deep root sounds below. Both hands free for the knobs.
-4. Turn **PRESET**: OFFWORLD BRASS, NEON TOWER, PYRAMID HALL, LAST SUNRISE, SKYLINE, DEEP SECTOR, ACID SKY.
+4. Turn **PRESET**: NETWATCH BRASS, NEON TOWER, PYRAMID HALL, LAST SUNRISE, SKYLINE, DEEP SECTOR, ACID SKY.
 5. Tap **HOME** twice: the screen shows every control and what it does.
 
 ## 2. The sound
@@ -110,7 +110,7 @@ your notes.
 ## 11. Saving
 
 Settings, presets and cues save themselves. Because the FM-1 stops its sound for a moment while it writes to its
-flash, OFFWORLD waits for a quiet moment (no note, no cue, no MEMORY). Switching off during a long drone loses the
+flash, Netwatch waits for a quiet moment (no note, no cue, no MEMORY). Switching off during a long drone loses the
 last change.
 
 ## 12. Notes, keyboard and battery on the screen

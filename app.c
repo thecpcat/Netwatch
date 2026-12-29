@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (OFFWORLD) */
-/* OFFWORLD: input, the knobs and their sweetspots, DRONE, EPIC, the low split and the melody that follows it,
+/* Netwatch: input, the knobs and their sweetspots, DRONE, EPIC, the low split and the melody that follows it,
  * pressure, the pages, settings. Part of the unity build (device/unity.c, host/plat_host.c), after the platform:
  * gfx.c and announce.c are in scope. The sound is dsp/engine.c, the film on the screen film.c.
  *
@@ -184,7 +184,7 @@ static void settings_load(void)
     if (r == (int)sizeof(settings_t) && u.now.magic == SET_MAGIC) {
         set = u.now;
     } else if ((r == 48 || r == (int)sizeof(settings_v1_t)) && u.v1.magic == SET_MAGIC_V1) {
-        /* an older OFFWORLD's: its knobs and settings kept, RAIN CITY (the second preset) gone */
+        /* an older generation's: its knobs and settings kept, RAIN CITY (the second preset) gone */
         const settings_v1_t *o = &u.v1;
         uint32_t i, j = 0, k;
         settings_defaults();
@@ -247,14 +247,29 @@ static void sound(void);                 /* (after the night: RAIN follows it) *
 typedef struct {
     uint32_t src_ip;
     uint16_t payload_len;
+    uint8_t kind;
+    uint8_t detail;
 } netwatch_log_t;
 static struct {
     netwatch_queue_t q;
     netwatch_log_t log[NET_LOG_N];
-    uint32_t note_at, last_note;
+    uint32_t note_at, note_gate, last_note;
     uint32_t played, last_len, log_count;
-    uint8_t sounding;
+    uint8_t sounding, note_kind, note_detail;
 } nw;
+
+static void netwatch_record(const netwatch_event_t *ev)
+{
+    nw.log[2] = nw.log[1];
+    nw.log[1] = nw.log[0];
+    nw.log[0].src_ip = ev->src_ip;
+    nw.log[0].payload_len = ev->payload_len;
+    nw.log[0].kind = ev->kind;
+    nw.log[0].detail = ev->detail;
+    if (nw.log_count < NET_LOG_N)
+        nw.log_count++;
+    (void)netwatch_queue_push(&nw.q, ev);
+}
 
 static void netwatch_on_echo(const wifi_ip_echo_event_t *event, void *ctx)
 {
@@ -264,13 +279,22 @@ static void netwatch_on_echo(const wifi_ip_echo_event_t *event, void *ctx)
     ev.payload_len = event->payload_len;
     ev.sequence = event->sequence;
     ev.now_us = event->now_us;
-    nw.log[2] = nw.log[1];
-    nw.log[1] = nw.log[0];
-    nw.log[0].src_ip = ev.src_ip;
-    nw.log[0].payload_len = ev.payload_len;
-    if (nw.log_count < NET_LOG_N)
-        nw.log_count++;
-    (void)netwatch_queue_push(&nw.q, &ev);
+    ev.kind = NETWATCH_EVENT_ICMP;
+    ev.detail = 0;
+    netwatch_record(&ev);
+}
+
+static void netwatch_on_dhcp(const wifi_ip_dhcp_event_t *event, void *ctx)
+{
+    netwatch_event_t ev;
+    (void)ctx;
+    ev.src_ip = event->src_ip;
+    ev.payload_len = event->payload_len;
+    ev.sequence = 0;
+    ev.now_us = 0;
+    ev.kind = NETWATCH_EVENT_DHCP;
+    ev.detail = event->type;
+    netwatch_record(&ev);
 }
 
 static netflow_t netflow;
@@ -283,9 +307,18 @@ static void netwatch_on_udp(int64_t now_us, uint32_t src_ip, uint16_t src_port, 
                             const uint8_t *p, uint32_t n)
 {
     (void)dst_ip;
-    if (dst_port == NETFLOW_UDP_PORT)
+    if (dst_port == NETFLOW_UDP_PORT) {
+        netwatch_event_t ev;
+        ev.src_ip = src_ip;
+        ev.payload_len = (uint16_t)(n > UINT16_MAX ? UINT16_MAX : n);
+        ev.sequence = src_port;
+        ev.now_us = now_us;
+        ev.kind = NETWATCH_EVENT_NETFLOW;
+        ev.detail = n >= 2u ? (uint8_t)((uint32_t)p[0] << 8 | p[1]) : 0u;
+        netwatch_record(&ev);
         (void)netflow_datagram_at(&netflow, src_ip, src_port, p, n,
                                   now_us > 0 ? (uint64_t)now_us / 1000u : 0u);
+    }
 }
 
 void app_wifi_udp(void *ctx, int64_t now_us, uint32_t src_ip, uint16_t src_port, uint32_t dst_ip, uint16_t dst_port,
@@ -300,6 +333,7 @@ void app_wifi_attach(struct wifi_ip *wip, int collector)
     netflow_ip = 0;
     netflow_init(&netflow);
     wifi_ip_set_echo_event_handler(wip, netwatch_on_echo, 0);
+    wifi_ip_set_dhcp_event_handler(wip, netwatch_on_dhcp, 0);
     if (!collector || wip->ap)
         return;
     wip->ctx = wip;
@@ -363,16 +397,22 @@ static void netwatch_drain(uint32_t now)
 {
     netwatch_event_t ev;
     uint32_t note;
-    if (nw.sounding && (uint32_t)(now - nw.note_at) >= NETWATCH_NOTE_GATE_MS) {
+    if (nw.sounding && (uint32_t)(now - nw.note_at) >= nw.note_gate) {
         eng_note_off(NET_KEY);
         nw.sounding = 0;
     }
     if (!nw.sounding && netwatch_queue_pop(&nw.q, &ev)) {
-        note = netwatch_note(ev.payload_len);
+        note = netwatch_event_note(&ev);
         nw.last_len = ev.payload_len;
         nw.last_note = note;
         nw.note_at = now;
-        eng_note_on(NET_KEY, (float)note, 0.8f);
+        nw.note_kind = ev.kind;
+        nw.note_detail = ev.detail;
+        nw.note_gate = ev.kind == NETWATCH_EVENT_ICMP ? NETWATCH_NOTE_GATE_MS :
+                       ev.kind == NETWATCH_EVENT_DHCP && ev.detail == 5u ? 320u : 120u;
+        eng_note_on(NET_KEY, (float)note, ev.kind == NETWATCH_EVENT_ICMP ? 0.8f :
+                    ev.kind == NETWATCH_EVENT_DHCP && ev.detail == 5u ? 0.65f :
+                    ev.kind == NETWATCH_EVENT_NETFLOW ? 0.55f : 0.4f);
         nw.sounding = 1;
         nw.played++;
     }
@@ -470,19 +510,6 @@ int app_host_cmd(const char *what, const char *a, const char *b, const char *c, 
         netwatch_on_echo(&ev, 0);
         return 1;
     }
-    if (!strcmp(what, "nw_flood")) {
-        uint32_t n = (uint32_t)atoi(a), i;
-        for (i = 0; i < n && i < 1000; i++) {
-            wifi_ip_echo_event_t ev = { 0x0A00012Au, (uint16_t)atoi(b), (uint16_t)i, (int64_t)plat_wifi_us() };
-            netwatch_on_echo(&ev, 0);
-        }
-        return 1;
-    }
-    if (!strcmp(what, "nw_clear")) {
-        eng_note_off(NET_KEY);
-        memset(&nw, 0, sizeof nw);
-        return 1;
-    }
     if (!strcmp(what, "nf_hex")) {
         uint8_t packet[640];
         unsigned long port;
@@ -503,6 +530,19 @@ int app_host_cmd(const char *what, const char *a, const char *b, const char *c, 
             return 1;
         netflow_ip->udp_rx(netflow_ip->ctx, 0, 0xC0A80102u, 40000u, netflow_ip->ip,
                            (uint16_t)port, packet, len);
+        return 1;
+    }
+    if (!strcmp(what, "nw_flood")) {
+        uint32_t n = (uint32_t)atoi(a), i;
+        for (i = 0; i < n && i < 1000; i++) {
+            wifi_ip_echo_event_t ev = { 0x0A00012Au, (uint16_t)atoi(b), (uint16_t)i, (int64_t)plat_wifi_us() };
+            netwatch_on_echo(&ev, 0);
+        }
+        return 1;
+    }
+    if (!strcmp(what, "nw_clear")) {
+        eng_note_off(NET_KEY);
+        memset(&nw, 0, sizeof nw);
         return 1;
     }
     (void)c, (void)d;
@@ -1785,8 +1825,8 @@ static void batt_update(uint32_t now)
     lvl = 3; chg = 0; raw = 620;         /* the browser has no cell: shown full (as the simulator), so it is seen */
 #endif
 #ifdef PLAT_HOST
-    if (getenv("OFFWORLD_BATT")) {       /* the host: "5" (percent), "C" charging, "U" on USB without a cell */
-        const char *b = getenv("OFFWORLD_BATT");
+    if (getenv("NETWATCH_BATT")) {       /* the host: "5" (percent), "C" charging, "U" on USB without a cell */
+        const char *b = getenv("NETWATCH_BATT");
         if (b[0] == 'C') {
             lvl = 2; chg = 2; raw = 575;
         } else if (b[0] == 'U') {
@@ -1996,11 +2036,11 @@ static void draw_head(void)
     for (y = 0; y < 24; y++)             /* dark glass */
         cv_rect(0, y, 240, 1, RGB(6 + y / 2, 4 + y / 5, 16 + (y * 7) / 10));
     bloom(40.0f, 12.0f, 38.0f, c3(C_CYAN), 0.07f);
-    text_glow(7, 4, &FONT_B, "OFF", C_CYAN, RGB(10, 60, 110));
+    text_glow(7, 4, &FONT_B, "NET", C_CYAN, RGB(10, 60, 110));
     if (lit)
-        text_glow(7 + text_w(&FONT_B, "OFF"), 4, &FONT_B, "WORLD", C_CYAN, RGB(10, 60, 110));
+        text_glow(7 + text_w(&FONT_B, "NET"), 4, &FONT_B, "WATCH", C_CYAN, RGB(10, 60, 110));
     else
-        cv_text(7 + text_w(&FONT_B, "OFF"), 4, &FONT_B, "WORLD", RGB(30, 50, 70));
+        cv_text(7 + text_w(&FONT_B, "NET"), 4, &FONT_B, "WATCH", RGB(30, 50, 70));
     head_chip(100, "DRN", ui.drone);
     head_chip(126, "LOW", ui.lowhold);
     head_chip(152, "EPC", set.epic);
@@ -2248,7 +2288,7 @@ static void draw_sheet(void)
  * bands (the canvas holds 144 rows), each from the same picture in screen rows. */
 #define INTRO_MS 4200u
 static const char *const BOOT[4] = {"> POWER .......... OK", "> CITY GRID ...... ONLINE", "> WEATHER ........ RAIN",
-                                    "> LINK ........... OFFWORLD"};
+                                    "> LINK ........... NETWATCH"};
 
 static void intro_band(int32_t y0, int32_t h, uint32_t ms)
 {
@@ -2332,7 +2372,7 @@ static void intro_band(int32_t y0, int32_t h, uint32_t ms)
         }
         /* the title: each letter buzzes on, then holds */
         if (ms > 1700u) {
-            static const char *const T = "OFFWORLD";
+            static const char *const T = "NETWATCH";
             const felucca_font_t *f = &APP_BIG_FONT;
             int32_t x = 120 - text_w(f, T) / 2;
             for (i = 0; T[i]; i++) {
@@ -2430,19 +2470,22 @@ static void draw_network(void)
     cv_text(9, 4, &FONT_XS, "NET INFO", C_CYAN);
     cv_text(234 - text_w(&FONT_XS, "REC:BACK"), 4, &FONT_XS, "REC:BACK", RGB(150, 140, 170));
     for (i = 0; i < nw.log_count; i++) {
-        char line[40], payload[6];
+        char line[40], payload[6], source[16];
         line[0] = 0;
-        ipv4_text(nw.log[i].src_ip, address);
+        ipv4_text(nw.log[i].src_ip, source);
         int_text(nw.log[i].payload_len, payload);
-        text_cat(line, address);
+        text_cat(line, source);
         text_cat(line, " ");
         text_cat(line, payload);
         text_cat(line, " B");
-        cv_text(9, 20 + (int32_t)i * 15, &FONT_XS, "ping from", RGB(150, 140, 170));
-        cv_text(69, 20 + (int32_t)i * 15, &FONT_XS, line, i ? C_WHITE : C_AMBER);
+        const char *tag = nw.log[i].kind == NETWATCH_EVENT_DHCP ?
+                          nw.log[i].detail == 2u ? "dhcp offer" : nw.log[i].detail == 5u ? "dhcp ack" : "dhcp nak" :
+                          nw.log[i].kind == NETWATCH_EVENT_NETFLOW ? "netflow" : "ping from";
+        cv_text(9, 20 + (int32_t)i * 15, &FONT_XS, tag, RGB(150, 140, 170));
+        cv_text(78, 20 + (int32_t)i * 15, &FONT_XS, line, i ? C_WHITE : C_AMBER);
     }
     if (!nw.log_count)
-        cv_text(9, 20, &FONT_XS, "wait for echo requests", RGB(100, 90, 130));
+        cv_text(9, 20, &FONT_XS, "wait for network events", RGB(100, 90, 130));
     cv_text(9, 64, &FONT_XS, SCENE_NAME[film.scene], C_CYAN);
     cv_rect(3, 74, 234, 1, RGB(50, 20, 65));
     cv_text(9, 78, &FONT_XS, "IP", RGB(120, 100, 145));
@@ -2545,7 +2588,7 @@ void app_frame(void)
             preset_load((int32_t)(d1 % NPRESETS) - (int32_t)set.preset);
     }
     if (ann_on() && ann_where()) {
-        char t[64] = "OFFWORLD. ";
+        char t[64] = "NETWATCH. ";
         text_cat(t, PR.name);
         ann_say(t, 0, ANN_NOW);
     }
@@ -2751,6 +2794,14 @@ int app_expect(const char *what, int *got)
         *got = (int)nw.log[what[6] - '0'].src_ip;
     else if (!strncmp(what, "net_len", 7) && what[7] >= '0' && what[7] <= '2' && !what[8])
         *got = nw.log[what[7] - '0'].payload_len;
+    else if (!strncmp(what, "net_kind", 8) && what[8] >= '0' && what[8] <= '2' && !what[9])
+        *got = nw.log[what[8] - '0'].kind;
+    else if (!strncmp(what, "net_detail", 10) && what[10] >= '0' && what[10] <= '2' && !what[11])
+        *got = nw.log[what[10] - '0'].detail;
+    else if (!strcmp(what, "net_last_kind"))
+        *got = nw.note_kind;
+    else if (!strcmp(what, "net_last_detail"))
+        *got = nw.note_detail;
     else if (!strcmp(what, "net_sounding"))
         *got = nw.sounding;
     else if (!strcmp(what, "net_pairwise") || !strcmp(what, "net_group") ||

@@ -1,4 +1,4 @@
-# OFFWORLD: GLIDE (EDIT): MONO slides one voice; POLY glides from the last note
+# Netwatch: GLIDE (EDIT): MONO slides one voice; POLY glides from the last note
 wait 3200
 tap EDIT
 expect page 3

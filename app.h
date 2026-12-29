@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (OFFWORLD) */
-/* OFFWORLD by swtdr34mz: a drone synth for the M-VAVE FM-1 (on fm1-base). Colossal 80s brass (two detuned saws, a
+/* Netwatch: a drone synth for the M-VAVE FM-1 (on fm1-base). Colossal 80s brass (two detuned saws, a
  * filter that swells like a horn section, ensemble chorus), a reverb up to 30 s with FREEZE, and rain.
  * This header is the app's half of the contract with the platform (device/unity.c, host/plat_host.c). */
 #pragma once

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (OFFWORLD) */
-/* OFFWORLD's sound engine: one instrument, an 80s brass synth for drones.
+/* Netwatch's sound engine: one instrument, an 80s brass synth for drones.
  *
  *   voice     two saws (or saw and pulse) a little apart, a sine sub an octave down, a 24 dB low-pass with its own
  *             brass envelope (it opens slowly, like a horn section swelling), an amp envelope, a delayed vibrato,

@@ -1,4 +1,4 @@
-# OFFWORLD build settings (fm1-base tools/build.py). The pixel type of the screens: X0X_FONTSET=terminus in the
+# Netwatch build settings (fm1-base tools/build.py). The pixel type of the screens: X0X_FONTSET=terminus in the
 # environment (the workflow sets it; for a local build: X0X_FONTSET=terminus python3 fm1-base/tools/build.py . --host)
 name = "netwatch"
 title = "Netwatch"

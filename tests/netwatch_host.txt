@@ -7,6 +7,12 @@ wifi join Netwatch-test test-password
 wait 8000
 expect wifi_state 5
 expect wifi_ip_last 2
+expect net_kind0 1
+expect net_detail0 5
+expect net_kind1 1
+expect net_detail1 2
+nw_clear
+wait 1
 expect page 0
 expect net_played 0
 expect net_note 0

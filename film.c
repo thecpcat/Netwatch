@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (OFFWORLD) */
-/* OFFWORLD's film: the 240 x 120 band under the title. Eight scenes of a city at night, all drawn here (no images),
+/* Netwatch's film: the 240 x 120 band under the title. Eight scenes of a city at night, all drawn here (no images),
  * each scrolling sideways in layers that move at their own speed, so it reads as a camera panning. Every 18 to 35 s
  * a cut (a tape glitch) to another scene, at random, with its place typed in the corner. In every scene the lights
  * follow the notes (windows, signs, screens: each one belongs to a key), the flames and the holograms follow the
@@ -642,7 +642,7 @@ static void film_cut(uint32_t now)       /* to another scene, at random */
         while (s == film.scene)
             s = urand() % NSCENE;
 #ifdef PLAT_HOST
-    if (getenv("OFFWORLD_SCENE"))
+    if (getenv("NETWATCH_SCENE"))
         s = film.scene;
 #endif
     film.scene = (uint8_t)s;
@@ -669,8 +669,8 @@ static void film_init(void)
     film.scene = (uint8_t)(urand() % NSCENE);
     film.sx = (float)(urand() % 4000u);
 #ifdef PLAT_HOST
-    if (getenv("OFFWORLD_SCENE"))        /* the host: one scene, held (the screenshots) */
-        film.scene = (uint8_t)(atoi(getenv("OFFWORLD_SCENE")) % NSCENE);
+    if (getenv("NETWATCH_SCENE"))        /* the host: one scene, held (the screenshots) */
+        film.scene = (uint8_t)(atoi(getenv("NETWATCH_SCENE")) % NSCENE);
 #endif
 }
 
@@ -742,7 +742,7 @@ static void film_frame(uint32_t now)
     int32_t y;
     if (now - film.cut_at >= film.len) {
 #ifdef PLAT_HOST
-        if (getenv("OFFWORLD_SCENE"))
+        if (getenv("NETWATCH_SCENE"))
             film.cut_at = now;
         else
 #endif

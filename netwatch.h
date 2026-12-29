@@ -8,12 +8,17 @@
 #define NETWATCH_NOTE_GATE_MS 220u
 #define NETWATCH_PITCH_BYTES 64u
 #define NETWATCH_PITCH_TOP 14u
+#define NETWATCH_EVENT_ICMP 0u
+#define NETWATCH_EVENT_DHCP 1u
+#define NETWATCH_EVENT_NETFLOW 2u
 
 typedef struct {
     uint32_t src_ip;
     uint16_t payload_len;
     uint16_t sequence;
     int64_t now_us;
+    uint8_t kind;
+    uint8_t detail;
 } netwatch_event_t;
 
 typedef struct {
@@ -71,5 +76,23 @@ static inline uint32_t netwatch_note(uint16_t payload_len)
     if (degree > NETWATCH_PITCH_TOP)
         degree = NETWATCH_PITCH_TOP;
     return 48u + (degree / 5u) * 12u + SCALE[degree % 5u];
+}
+
+static inline uint32_t netwatch_event_note(const netwatch_event_t *event)
+{
+    if (!event || event->kind == NETWATCH_EVENT_ICMP)
+        return netwatch_note(event ? event->payload_len : 0u);
+    if (event->kind == NETWATCH_EVENT_DHCP) {
+        if (event->detail == 2u)
+            return 45u;
+        if (event->detail == 5u)
+            return 57u;
+        return 36u;
+    }
+    if (event->detail == 5u)
+        return 52u;
+    if (event->detail == 9u)
+        return 64u;
+    return 45u;
 }
 #endif

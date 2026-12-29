@@ -6,6 +6,10 @@ wifi join Netwatch-test test-password
 wait 8000
 expect wifi_state 5
 expect wifi_ip_last 2
+expect net_kind0 1
+expect net_detail0 5
+expect net_kind1 1
+expect net_detail1 2
 expect netflow_bind_capacity 5
 nf_bind_test
 expect netflow_bind_sockets 4
@@ -93,6 +97,8 @@ sysex_out
 nf_scope_test
 expect netflow_scope_failed 0
 expect netflow_packets 0
+nw_clear
+wait 1
 
 wifi_ping 56
 wait 4

@@ -1,8 +1,8 @@
 # Netwatch
 
-Netwatch is a derivative of **OFFWORLD**, retaining its complete drone synth, city/film, controls and sound engine. It adds WPA2 station Wi-Fi and turns the payload length of incoming ICMP Echo Requests into bounded, queued C-minor-pentatonic notes while returning Echo Replies. See [Wi-Fi setup, mapping and validation status](docs/WIFI.md).
+Netwatch is a derivative of **OFFWORLD**, retaining its complete drone synth, city/film, controls and sound engine. It adds WPA2 station Wi-Fi, registers through DHCP as `FM-1 ABCD` using the last two MAC-address bytes in uppercase hexadecimal, and turns incoming ICMP Echo Requests, DHCP events and NetFlow datagrams into distinct bounded, queued notes while returning Echo Replies. See [Wi-Fi setup, mapping and validation status](docs/WIFI.md).
 
-OFFWORLD is a drone synth for the M-VAVE FM-1 by **swtdr34mz**, in the spirit of the great 80s sci-fi scores: colossal brass,
+Netwatch is a drone synth for the M-VAVE FM-1, in the spirit of the great 80s sci-fi scores: colossal brass,
 endless reverb, rain on neon. Built on [fm1-base](https://github.com/charlesvestal/fm1-base) and
 [felucca-bsp](https://github.com/hugelton/felucca-bsp).
 
@@ -11,11 +11,11 @@ envelope that swells open like a horn section, an ensemble chorus, a dark ping-p
 that rings up to 30 seconds, or forever (FREEZE). Every knob is a **macro** that rests on **sweetspots**: turn it
 slowly and it stops for a few detents on each one, whose name lights up.
 
-![OFFWORLD](site/img/screen-main.png) ![The title](site/img/screen-splash.png)
+![Netwatch](site/img/screen-main.png) ![The title](site/img/screen-splash.png)
 
-**Manual:** [English](docs/MANUAL.md) ([PDF](docs/OFFWORLD_MANUAL.pdf)) · [Deutsch](docs/HANDBUCH.md) ([PDF](docs/OFFWORLD_HANDBUCH.pdf))
+**Manual:** [English](docs/MANUAL.md) ([PDF](docs/NETWATCH_MANUAL.pdf)) · [Deutsch](docs/HANDBUCH.md) ([PDF](docs/NETWATCH_HANDBUCH.pdf))
 
-**Install:** download the `.fwsc` from [Releases](https://github.com/swtdr34mz-afk/OFFWORLD/releases) and install it as any FM-1 firmware. Unofficial: not made or supported by M-VAVE; at your own risk.
+**Install:** install a locally built Netwatch `.fwsc` as any FM-1 firmware. Unofficial: not made or supported by M-VAVE; at your own risk. The repository and published release links will be added with the Netwatch GitHub repository.
 
 ## Version 0.5: a facelift, the notes shown, the power cell
 
@@ -37,7 +37,7 @@ slowly and it stops for a few detents on each one, whose name lights up.
 - **STORY**: a night told over 24 minutes, 19:00 to 07:00, with a clock in the corner. Dusk, the night, rain, the storm at one, the storm passing, dawn. RAIN is how wild the night gets at most. TIME moves the clock.
 - **LOGS**: now and then a short line typed after the place (our own lines).
 - **CUES** (ENV): SAVE keeps what sounds as a cue (up to 8). CUE plays one, sliding into it over FADE; AUTO moves through them every HOLD seconds. SAVE held 1 s on the page: every cue cleared.
-- **NET INFO** (REC tapped): the station's IPv4 address and MAC, the access point, the pairwise and group ciphers, and the last three incoming ICMP Echo Requests. Again: the city. REC no longer controls MEMORY; held 1 s it still lets every note go.
+- **NET INFO** (REC tapped): the station's IPv4 address and MAC, the access point, the pairwise and group ciphers, and the last three ICMP Echo Requests, DHCP events or UDP/2055 datagrams, each with its own sound. Again: the city. REC no longer controls MEMORY; held 1 s it still lets every note go.
 - **The controls, drawn**: HOME twice.
 - The keys show the scale with FOLLOW: its notes half lit, the root bright, the low split glowing. FOLLOW turns the split on. EPIC's fifth stays in the scale.
 - RAIN CITY is gone; LAST SUNRISE is a new, brighter sound.
@@ -66,14 +66,18 @@ slowly and it stops for a few detents on each one, whose name lights up.
 | K3 | **SPACE** | the room's size and decay, its mix and darkness, the delay | ROOM, HALL, CATHEDRAL, CANYON, FREEZE |
 | K4 | **RAIN** | synthesized rain: hiss, drops, the city's rumble; thunder far off at STORM and FLOOD | DRY, DRIZZLE, RAIN, STORM, FLOOD |
 
-Presets: OFFWORLD BRASS, NEON TOWER, PYRAMID HALL, LAST SUNRISE, SKYLINE, DEEP SECTOR, ACID SKY. Each
+Presets: NETWATCH BRASS, NEON TOWER, PYRAMID HALL, LAST SUNRISE, SKYLINE, DEEP SECTOR, ACID SKY. Each
 keeps its own knobs.
 
 ## Big screen
 
-OFFWORLD's screen and panel can live big on a computer: connect the FM-1 over USB and open
-<https://swtdr34mz-afk.github.io/OFFWORLD/mirror/> in Chrome or Edge (Web MIDI). The night city fills the window, and
-the panel can be played from there too. Nothing to set on the FM-1.
+The inherited screen and panel can live big on a computer: connect the FM-1 over USB and generate a local mirror in Chrome or Edge (Web MIDI), without flashing or changing the device:
+
+    mkdir -p build/local-site
+    python3 -c "from pathlib import Path; import sys; sys.path.insert(0, 'fm1-base/tools'); from make_site import tool_pages; root = Path('build/local-site'); [(root / path).parent.mkdir(parents=True, exist_ok=True) or (root / path).write_text(text) for path, text in tool_pages('.').items()]"
+    python3 -m http.server 8000 --directory build/local-site
+
+Open <http://localhost:8000/mirror/>. MOD, CITY and EXT show null-pointer messages in the stock mirror because it does not declare their strings; this is a mirror defect, not a device-screen defect. The night city fills the window, and the panel can be played from there too. Nothing to set on the FM-1.
 
 ## Controls
 
@@ -126,6 +130,6 @@ Every knob from MIDI CC: each page's K1-K4 in the pages' order from CC 20 (MAIN 
 
 ## v0.7.0: Big screen
 
-The FM-1's screen on a big screen: connect it over USB and open https://swtdr34mz-afk.github.io/OFFWORLD/mirror/ in
+The FM-1's screen on a big screen: connect it over USB and open <https://swtdr34mz-afk.github.io/OFFWORLD/mirror/> in
 Chrome or Edge. The visuals fill the window, and the panel plays from there too.
 (Thanks thedavidruddell for the wish!)

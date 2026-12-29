@@ -1,13 +1,13 @@
-# OFFWORLD – Handbuch
+# Netwatch – Handbuch
 
-**Eine Firmware für das M-VAVE FM-1 von swtdr34mz.**
+**Eine Firmware für das M-VAVE FM-1.**
 Ein Drone-Synth im Geist der großen Science-Fiction-Filmmusik der 80er: kolossale Brass-Flächen, endloser Hall,
 Regen auf Neon. Auf dem Display läuft dazu ein Film: eine Stadt bei Nacht, die auf dein Spiel reagiert.
 
 > Inoffiziell: nicht von M-VAVE hergestellt, unterstützt oder geprüft. Die Installation ersetzt die Firmware des
 > FM-1 und kann die Garantie kosten. Auf eigene Gefahr.
 
-![OFFWORLD](img/page-main.png) ![Die Szenen](img/scenes.png)
+![Netwatch](img/page-main.png) ![Die Szenen](img/scenes.png)
 
 ---
 
@@ -18,7 +18,7 @@ Regen auf Neon. Auf dem Display läuft dazu ein Film: eine Stadt bei Nacht, die 
    (Sweetspots), ihr Name leuchtet auf.
 3. Drück **PLAY** (DRONE): Die Noten bleiben stehen, darunter klingt ein tiefer Grundton. Jetzt hast du beide
    Hände frei für die Regler.
-4. Dreh am **PRESET**-Regler: OFFWORLD BRASS, NEON TOWER, PYRAMID HALL, LAST SUNRISE, SKYLINE, DEEP SECTOR,
+4. Dreh am **PRESET**-Regler: NETWATCH BRASS, NEON TOWER, PYRAMID HALL, LAST SUNRISE, SKYLINE, DEEP SECTOR,
    ACID SKY.
 5. Tipp zweimal auf **HOME**: Das Display zeigt dir alle Bedienelemente mit ihrer Funktion.
 
@@ -136,7 +136,7 @@ Hologramm folgen der Lautstärke, RAIN bringt den Regen, Donner den Blitz.
 ## 11. Speichern
 
 Einstellungen, Presets und Cues speichern sich selbst. Weil das FM-1 beim Schreiben in den Speicher den Ton kurz
-anhält, wartet OFFWORLD dafür auf einen ruhigen Moment (keine Note, kein Cue, kein MEMORY). Wer einen Drone
+anhält, wartet Netwatch dafür auf einen ruhigen Moment (keine Note, kein Cue, kein MEMORY). Wer einen Drone
 durchgehend laufen lässt und dann ausschaltet, verliert die letzte Änderung.
 
 ## 12. Auf dem Display

@@ -1,5 +1,5 @@
-# OFFWORLD in the host simulator:
-#   X0X_FONTSET=terminus python3 fm1-base/tools/build.py . --host, then build/host/offworld_host tests/basic.txt build/host
+# Netwatch in the host simulator:
+#   X0X_FONTSET=terminus python3 fm1-base/tools/build.py . --host, then build/host/netwatch_host tests/basic.txt build/host
 splashshot splash.png
 wait 900
 shot intro.png
