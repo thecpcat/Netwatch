@@ -15,7 +15,7 @@ slowly and it stops for a few detents on each one, whose name lights up.
 
 **Manual:** [English](docs/MANUAL.md) ([PDF](docs/NETWATCH_MANUAL.pdf)) · [Deutsch](docs/HANDBUCH.md) ([PDF](docs/NETWATCH_HANDBUCH.pdf))
 
-**Install:** install a locally built Netwatch `.fwsc` as any FM-1 firmware. Unofficial: not made or supported by M-VAVE; at your own risk. The repository and published release links will be added with the Netwatch GitHub repository.
+**Install:** install a locally built Netwatch `.fwsc` as any FM-1 firmware. Unofficial: not made or supported by M-VAVE; at your own risk. [Repository](https://github.com/thecpcat/Netwatch) · [Releases](https://github.com/thecpcat/Netwatch/releases).
 
 ## Version 0.5: a facelift, the notes shown, the power cell
 
@@ -130,6 +130,6 @@ Every knob from MIDI CC: each page's K1-K4 in the pages' order from CC 20 (MAIN 
 
 ## v0.7.0: Big screen
 
-The FM-1's screen on a big screen: connect it over USB and open <https://swtdr34mz-afk.github.io/OFFWORLD/mirror/> in
+The FM-1's screen on a big screen: connect it over USB and open <https://thecpcat.github.io/Netwatch/mirror/> in
 Chrome or Edge. The visuals fill the window, and the panel plays from there too.
 (Thanks thedavidruddell for the wish!)

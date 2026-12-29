@@ -123,7 +123,7 @@ last change.
 ---
 
 OFFWORLD by swtdr34mz · MPL-2.0 · Built on fm1-base (Charles Vestal) and felucca-bsp (Leo Kuroshita, Hügelton
-Instruments). Source: https://github.com/swtdr34mz-afk/OFFWORLD
+Instruments). Source: https://github.com/thecpcat/Netwatch
 
 ## MIDI CC
 
