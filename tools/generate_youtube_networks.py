@@ -1,5 +1,5 @@
 # Copyright (C) 2026 Netwatch contributors
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MPL-2.0
 import argparse
 import ipaddress
 from pathlib import Path
