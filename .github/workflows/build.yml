@@ -117,6 +117,9 @@ jobs:
           "$RUNNER_TEMP/emsdk/emsdk" install 6.0.10
           "$RUNNER_TEMP/emsdk/emsdk" activate 6.0.10
 
+      - name: Project toolchain (pinned Zig and fm1-reader)
+        run: fm1-base/tools/setup_toolchain.sh --only zig,fm1-reader
+
       - name: The emulator
         run: |
           source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
