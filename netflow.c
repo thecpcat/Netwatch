@@ -224,6 +224,107 @@ void netflow_init(netflow_t *c)
     if (c)
         memset(c, 0, sizeof *c);
 }
+void netflow_set_flow_handler(netflow_t *c, netflow_flow_handler_t handler, void *ctx)
+{
+    if (c) {
+        c->flow_handler = handler;
+        c->flow_ctx = ctx;
+    }
+}
+static uint32_t field_u32(const uint8_t *p, uint16_t length)
+{
+    if (length == 1u)
+        return p[0];
+    if (length == 2u)
+        return u16be(p);
+    if (length == 4u)
+        return u32be(p);
+    if (length > 4u)
+        return u32be(p + length - 4u);
+    return 0;
+}
+static void emit_v9(netflow_t *c, const uint8_t *p, uint32_t n, uint16_t version)
+{
+    uint32_t at = NETFLOW_V9_HEADER_LEN;
+    while (at + 4u <= n) {
+        uint16_t id = u16be(p + at), length = u16be(p + at + 2u), width;
+        uint32_t i, count;
+        const netflow_template_t *t = find_template(c, c->stats.exporter_ip, c->stats.source_id, id, 0);
+        if (!id || !t || t->field_count < 5u)
+            goto next;
+        width = t->record_length;
+        count = (length - 4u) / width;
+        for (i = 0; i < count; i++) {
+            const uint8_t *r = p + at + 4u + i * width;
+            uint32_t k, off = 0u, mask = 0u;
+            netflow_flow_t f;
+            memset(&f, 0, sizeof f);
+            f.version = (uint8_t)version;
+            for (k = 0; k < t->field_count; k++) {
+                uint32_t v = field_u32(r + off, t->fields[k].length);
+                uint16_t type = t->fields[k].type;
+                if (type == NETFLOW_FIELD_IPV4_SRC_ADDR) {
+                    f.src_ip = v;
+                    mask |= 1u;
+                } else if (type == NETFLOW_FIELD_IPV4_DST_ADDR) {
+                    f.dst_ip = v;
+                    mask |= 2u;
+                } else if (type == NETFLOW_FIELD_L4_SRC_PORT) {
+                    f.src_port = (uint16_t)v;
+                    mask |= 4u;
+                } else if (type == NETFLOW_FIELD_L4_DST_PORT) {
+                    f.dst_port = (uint16_t)v;
+                    mask |= 8u;
+                } else if (type == NETFLOW_FIELD_IN_BYTES) {
+                    f.bytes = v;
+                    mask |= 16u;
+                } else if (type == NETFLOW_FIELD_IN_PKTS) {
+                    f.packets = v;
+                    mask |= 32u;
+                } else if (type == NETFLOW_FIELD_PROTOCOL) {
+                    f.protocol = (uint8_t)v;
+                    mask |= 64u;
+                } else if (type == NETFLOW_FIELD_TCP_FLAGS)
+                    f.tcp_flags = (uint8_t)v;
+                else if (type == NETFLOW_FIELD_OUTPUT_SNMP)
+                    f.out_interface = (uint16_t)v;
+                off += t->fields[k].length;
+            }
+            if ((mask & 67u) == 67u && (mask & 60u))
+                c->flow_handler(&f, c->flow_ctx);
+        }
+next:
+        at += length;
+    }
+}
+static void emit_records(netflow_t *c, const uint8_t *p, uint32_t n, uint16_t version)
+{
+    uint32_t i, count;
+    if (!c->flow_handler)
+        return;
+    if (version == 9u) {
+        emit_v9(c, p, n, version);
+        return;
+    }
+    count = u16be(p + 2u);
+    for (i = 0; i < count; i++) {
+        const uint8_t *r = p + NETFLOW_V5_HEADER_LEN + i * NETFLOW_V5_RECORD_LEN;
+        netflow_flow_t f;
+        memset(&f, 0, sizeof f);
+        f.src_ip = u32be(r);
+        f.dst_ip = u32be(r + 4u);
+        f.out_interface = u16be(r + 8u);
+        f.packets = u32be(r + 16u);
+        f.bytes = u32be(r + 20u);
+        f.dst_port = u16be(r + 32u);
+        f.src_port = u16be(r + 34u);
+        f.protocol = r[38u];
+        f.tcp_flags = r[37u];
+        f.version = (uint8_t)version;
+        c->flow_handler(&f, c->flow_ctx);
+    }
+}
+
 netflow_result_t netflow_datagram_at(netflow_t *c, uint32_t exporter_ip, uint16_t exporter_port,
                                      const uint8_t *data, uint32_t length, uint64_t now_ms)
 {
@@ -304,6 +405,7 @@ netflow_result_t netflow_datagram_at(netflow_t *c, uint32_t exporter_ip, uint16_
         add32(&c->stats.v5_flow_records, records);
     if (r == NETFLOW_RX_DROPPED)
         add32(&c->stats.dropped_packets, 1u);
+    emit_records(c, data, length, version);
     return r;
 }
 netflow_result_t netflow_datagram(netflow_t *c, uint32_t exporter_ip, uint16_t exporter_port,
