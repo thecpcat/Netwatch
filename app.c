@@ -302,6 +302,7 @@ static void netwatch_on_dhcp(const wifi_ip_dhcp_event_t *event, void *ctx)
 static netflow_t netflow;
 static struct wifi_ip *netflow_ip;
 static rec_list_t rec_flows;
+static uint8_t rec_redraw;
 
 static void netwatch_on_flow(const netflow_flow_t *flow, void *ctx)
 {
@@ -313,6 +314,7 @@ static void netwatch_on_flow(const netflow_flow_t *flow, void *ctx)
     ip = ip >> 24 | (ip >> 8 & 0xFF00u) | (ip << 8 & 0xFF0000u) | ip << 24;
     mask = mask >> 24 | (mask >> 8 & 0xFF00u) | (mask << 8 & 0xFF0000u) | mask << 24;
     rec_list_receive(&rec_flows, flow, ip, mask ? mask : 0xFFFFFF00u);
+    rec_redraw = 1;
 }
 #ifdef PLAT_HOST
 static unsigned nf_host_bind_test, nf_host_bind_failed, nf_host_sysex_dropped, nf_host_scope_failed;
@@ -1500,6 +1502,7 @@ static void knob(int k, int32_t e)
     int zb, za;
     if (ui.net_info && k == 0) {
         rec_list_scroll(&rec_flows, e);
+        ui.net_info = 1;
         ui.knob_at[0] = plat_ms();
         ui.redraw = 1;
         return;
@@ -2484,61 +2487,58 @@ static void ipv4_text(uint32_t ip, char *s)
 static void draw_network(void)
 {
     uint32_t i, view = rec_flows.top;
-    char text[48], ports[24];
-    cv_begin(240, 120, C_BLACK);
-    cv_rect(3, 3, 234, 14, RGB(4, 4, 12));
-    cv_rect(3, 3, 2, 14, C_MAG);
-    cv_text(9, 4, &FONT_XS, "REC / FLOWS", C_CYAN);
-    cv_text(234 - text_w(&FONT_XS, "REC:BACK"), 4, &FONT_XS, "REC:BACK", RGB(150, 140, 170));
-    cv_text(7, 21, &FONT_XS, "#", RGB(120, 100, 145));
-    cv_text(25, 21, &FONT_XS, "D", RGB(120, 100, 145));
-    cv_text(39, 21, &FONT_XS, "PEER", RGB(120, 100, 145));
-    cv_text(125, 21, &FONT_XS, "PORT", RGB(120, 100, 145));
-    cv_text(155, 21, &FONT_XS, "TYPE", RGB(120, 100, 145));
-    cv_text(235 - text_w(&FONT_XS, "HITS"), 21, &FONT_XS, "HITS", RGB(120, 100, 145));
-    cv_rect(5, 29, 229, 1, RGB(50, 20, 65));
+    char text[48], num[24];
+    cv_begin(240, 144, C_BLACK);
+    cv_rect(3, 3, 234, 18, RGB(4, 4, 12));
+    cv_rect(3, 3, 2, 18, C_MAG);
+    cv_text(9, 4, &FONT_S, "REC / FLOWS", C_CYAN);
+    cv_text(232 - text_w(&FONT_T, "REC:BACK"), 7, &FONT_T, "REC:BACK", RGB(150, 140, 170));
+    cv_text(7, 25, &FONT_T, "#", RGB(150, 140, 170));
+    cv_text(23, 25, &FONT_T, "D", RGB(150, 140, 170));
+    cv_text(35, 25, &FONT_T, "PEER", RGB(150, 140, 170));
+    cv_text(231 - text_w(&FONT_T, "HITS"), 25, &FONT_T, "HITS", RGB(150, 140, 170));
+    cv_rect(5, 36, 229, 1, RGB(50, 20, 65));
     for (i = 0; i < REC_VISIBLE && view + i < rec_flows.count; i++) {
         const rec_flow_t *f = &rec_flows.rows[view + i];
-        int32_t y = 33 + (int32_t)i * 11;
-        uint16_t color = view + i == rec_flows.selected ? C_WHITE : i & 1u ? RGB(150, 170, 190) : C_CYAN;
-        char num[12];
+        int32_t y = 41 + (int32_t)i * 17;
+        uint16_t color = view + i == rec_flows.selected ? C_WHITE : i & 1u ? RGB(170, 185, 205) : C_CYAN;
         if (view + i == rec_flows.selected)
-            cv_rect(4, y - 2, 231, 11, RGB(12, 32, 45));
+            cv_rect(4, y - 2, 231, 18, RGB(12, 32, 45));
         int_text((int32_t)view + (int32_t)i + 1, num);
+        cv_text(7, y, &FONT_T, num, RGB(150, 140, 170));
         text[0] = f->outgoing == 1u ? '>' : f->outgoing == 2u ? '<' : '?';
         text[1] = 0;
+        cv_text(23, y, &FONT_S, text, color);
         ipv4_text(f->peer, text);
-        cv_text(7, y, &FONT_XS, num, RGB(150, 140, 170));
-        cv_text(25, y, &FONT_XS, text, color);
-        cv_text(39, y, &FONT_XS, text + 1, color);
-        int_text(f->peer_port, num);
-        cv_text(125, y, &FONT_XS, num, color);
-        cv_text(155, y, &FONT_XS, rec_service(f), C_AMBER);
+        cv_text(35, y, &FONT_S, text, color);
         uint32_text(f->hits, num);
-        cv_text(231 - text_w(&FONT_XS, num), y, &FONT_XS, num, color);
+        cv_text(231 - text_w(&FONT_S, num), y, &FONT_S, num, color);
     }
     if (!rec_flows.count)
-        cv_text(9, 42, &FONT_XS, "WAIT FOR NETFLOW V5 / V9", RGB(110, 100, 145));
+        cv_text(9, 58, &FONT_S, "WAIT FOR NETFLOW V5 / V9", RGB(150, 140, 170));
     if (rec_flows.count > REC_VISIBLE) {
-        int32_t h = 60, top = (int32_t)(h * rec_flows.top / rec_flows.count);
+        int32_t h = 100, top = (int32_t)(h * rec_flows.top / rec_flows.count);
         int32_t size = h * REC_VISIBLE / (int32_t)rec_flows.count;
         if (size < 3)
             size = 3;
-        cv_rect(237, 30, 2, 60, RGB(50, 20, 65));
-        cv_rect(237, 30 + top, 2, size, C_MAG);
+        cv_rect(237, 38, 2, h, RGB(50, 20, 65));
+        cv_rect(237, 38 + top, 2, size, C_MAG);
     }
-    cv_rect(5, 96, 229, 1, RGB(50, 20, 65));
+    cv_blit(0, 0);
+    cv_begin(240, 32, C_BLACK);
     if (rec_flows.count) {
         const rec_flow_t *f = &rec_flows.rows[rec_flows.selected];
         char flags[3];
         static const char hex[] = "0123456789ABCDEF";
         text[0] = 0;
         text_cat(text, rec_service(f));
-        text_cat(text, f->outgoing == 1u ? " OUT" : f->outgoing == 2u ? " IN" : " ?");
-        cv_text(7, 101, &FONT_XS, text, C_AMBER);
-        uint32_text(f->bytes, ports);
-        text_cat(ports, " B");
-        cv_text(234 - text_w(&FONT_XS, ports), 101, &FONT_XS, ports, C_CYAN);
+        text_cat(text, f->outgoing == 1u ? " OUT :" : f->outgoing == 2u ? " IN :" : " ? :");
+        int_text(f->peer_port, num);
+        text_cat(text, num);
+        cv_text(7, 2, &FONT_S, text, C_AMBER);
+        uint32_text(f->bytes, num);
+        text_cat(num, " B");
+        cv_text(231 - text_w(&FONT_T, num), 4, &FONT_T, num, C_CYAN);
         flags[0] = hex[f->tcp_flags >> 4];
         flags[1] = hex[f->tcp_flags & 15u];
         flags[2] = 0;
@@ -2546,14 +2546,14 @@ static void draw_network(void)
         text_cat(text, "FLAGS ");
         text_cat(text, flags);
         text_cat(text, " / ");
-        int_text(f->protocol, ports);
-        text_cat(text, ports);
-        cv_text(7, 111, &FONT_XS, text, RGB(150, 140, 170));
-        uint32_text(f->packets, ports);
-        text_cat(ports, " P");
-        cv_text(234 - text_w(&FONT_XS, ports), 111, &FONT_XS, ports, C_CYAN);
+        int_text(f->protocol, num);
+        text_cat(text, num);
+        cv_text(7, 20, &FONT_S, text, RGB(170, 185, 205));
+        uint32_text(f->packets, num);
+        text_cat(num, " P");
+        cv_text(231 - text_w(&FONT_T, num), 22, &FONT_T, num, C_CYAN);
     }
-    cv_blit(0, 24);
+    cv_blit(0, 144);
 }
 
 static void draw_intro(uint32_t ms)
@@ -2608,7 +2608,12 @@ void app_ui_init(void)
     ui.intro_t0 = plat_ms();
 }
 
-void app_redraw(void) { ui.redraw = ui.head_redraw = 1; }   /* (the screen mirror lost a part) */
+void app_redraw(void)
+{
+    ui.redraw = ui.head_redraw = 1;
+    if (ui.net_info)
+        ui.net_info = 1;
+}
 
 void app_frame(void)
 {
@@ -2692,7 +2697,8 @@ void app_frame(void)
     if ((now & 511u) < 20u)
         weather();
     if (ui.net_info) {
-        if (now - ui.scene_at >= 200u || ui.net_info == 1u) {
+        if (rec_redraw || ui.net_info == 1u) {
+            rec_redraw = 0;
             ui.scene_at = now;
             ui.net_info = 2;
             draw_network();
