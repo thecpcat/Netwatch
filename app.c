@@ -312,8 +312,7 @@ static void netwatch_on_flow(const netflow_flow_t *flow, void *ctx)
     if (!ip || !netflow_ip)
         return;
     ip = ip >> 24 | (ip >> 8 & 0xFF00u) | (ip << 8 & 0xFF0000u) | ip << 24;
-    mask = mask >> 24 | (mask >> 8 & 0xFF00u) | (mask << 8 & 0xFF0000u) | mask << 24;
-    rec_list_receive(&rec_flows, flow, ip, mask ? mask : 0xFFFFFF00u);
+    rec_list_receive(&rec_flows, flow, ip, mask);
     rec_redraw = 1;
 }
 #ifdef PLAT_HOST
@@ -2913,6 +2912,13 @@ int app_expect(const char *what, int *got)
         *got = zone_at(&MACROS[what[4] - '1'], KM[what[4] - '1']);
     else if (!strcmp(what, "rec_count"))
         *got = (int)rec_flows.count;
+    else if (!strncmp(what, "rec_d", 5) && what[5] >= '0' && what[5] <= '2' && !what[6]) {
+        uint8_t direction = (uint8_t)(what[5] - '0');
+        uint32_t i, n = 0;
+        for (i = 0; i < rec_flows.count; i++)
+            n += rec_flows.rows[i].outgoing == direction;
+        *got = (int)n;
+    }
     else if (!strcmp(what, "rec_total"))
         *got = (int)rec_flows.total_flows;
     else if (!strcmp(what, "rec_evicted"))
