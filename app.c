@@ -2452,15 +2452,6 @@ static void intro_band(int32_t y0, int32_t h, uint32_t ms)
         }
         if (ms > 2500u)                  /* the sign: rain */
             draw_kanji(200, 20, 2, ((ms / 60u) % 9u == 0u && ms < 3300u) ? RGB(80, 20, 60) : C_MAG);
-        if (ms > 3150u) {
-            const char *by = "by swtdr34mz";
-            uint32_t n = (ms - 3150u) / 40u, k;
-            char t[16];
-            for (k = 0; k < 15u && by[k] && k < n; k++)
-                t[k] = by[k];
-            t[k] = 0;
-            cv_text(120 - text_w(&FONT_XS, by) / 2, 108, &FONT_XS, t, RGB(170, 170, 190));
-        }
     }
     for (y = (int32_t)((ms / 40u) & 3u); y < h; y += 4)   /* scanlines */
         px_dim_row(y);
