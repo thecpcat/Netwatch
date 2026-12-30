@@ -1,0 +1,176 @@
+wait 4500
+expect net_screen 0
+expect net_log_count 0
+expect net_pairwise 0
+expect net_group 0
+tap REC
+wait 100
+expect net_screen 1
+expect net_log_count 0
+expect net_pairwise 0
+expect net_group 0
+tap REC
+wait 100
+expect net_screen 0
+nw_ping 0 3232235777 0
+wait 300
+nw_ping 56 3232235778 1
+wait 300
+nw_ping 128 3232235779 2
+wait 300
+nw_ping 448 3232235780 3
+wait 300
+expect net_played 4
+expect net_dropped 0
+expect net_queue 0
+expect net_gate 0
+expect net_log_count 3
+expect net_ip0 3232235780
+expect net_len0 448
+expect net_ip1 3232235779
+expect net_len1 128
+expect net_ip2 3232235778
+expect net_len2 56
+tap REC
+wait 100
+expect net_screen 1
+expect memory 0
+shot net-info.png
+press REC
+wait 50
+expect net_screen 1
+wait 1050
+release REC
+wait 100
+expect net_screen 1
+expect net_gate 0
+expect net_sounding 0
+tap REC
+wait 100
+expect net_screen 0
+shot net-city.png
+wifi_net Netwatch-test test-password 6
+wait 4000
+wifi join Netwatch-test test-password
+wait 8000
+expect wifi_state 5
+expect wifi_ip_last 2
+expect net_log_count 3
+expect net_kind0 1
+expect net_detail0 5
+expect net_kind1 1
+expect net_detail1 2
+expect net_kind2 0
+expect net_ip2 3232235780
+expect net_pairwise 4
+expect net_group 4
+expect net_mac0 >0
+expect net_mac5 >0
+air_udp_hex 2055 0009000100000002000003e80000000100000000000000140100000300080004000c000400010004
+wait 3
+expect netflow_packets 1
+expect netflow_parsed_packets 1
+expect netflow_templates 1
+expect netflow_v9_records 0
+expect net_last_kind 2
+expect net_last_detail 9
+expect net_note 64
+air_udp_hex 2055 0009000100000003000003e80000000200000000010000280000006400002328000000400000000a00001f900000002000000001000001bb00000010
+wait 3
+expect netflow_packets 2
+expect netflow_parsed_packets 2
+expect netflow_flow_records 3
+air_udp_hex 2055 0009000100000003000003e80000000200000000010000280000006400002328000000400000000a00001f900000002000000001000001bb00000010
+wait 3
+expect netflow_packets 3
+expect netflow_parsed_packets 3
+expect netflow_flow_records 6
+expect net_kind1 2
+expect net_detail1 9
+expect net_ip1 3232235777
+expect net_len1 60
+air_udp_hex 2056 0009ffff
+wait 3
+expect netflow_packets 3
+expect net_kind1 2
+expect net_detail1 9
+wait 100
+expect net_played 7
+expect net_note 64
+tap REC
+wait 100
+expect net_screen 1
+expect net_played 9
+wifi_ping 56
+wait 10
+expect net_played 9
+expect net_gate 1
+expect net_log_count 3
+expect net_ip0 3232235778
+expect net_len0 56
+expect net_kind0 0
+expect net_kind1 2
+expect net_detail1 9
+expect net_ip1 3232235777
+expect air_echo_replies 1
+expect air_echo_bad 0
+wifi_ping 64
+wait 10
+expect net_played 9
+expect net_log_count 3
+expect net_ip0 3232235778
+expect net_len0 64
+expect net_len1 56
+expect net_kind2 2
+expect net_detail2 9
+expect air_echo_replies 2
+expect air_echo_bad 0
+shot net-info-connected.png
+wait 500
+expect net_played 11
+expect net_gate 0
+expect net_note 51
+air_udp_hex 2055 0005000100000000000003e8000000000000000100000000c0a80102c0a8016400000000000100020000004000000000000003e8000007d000000000000000000000000000000000
+wait 10
+expect netflow_packets 4
+expect netflow_parsed_packets 4
+expect netflow_flow_records 7
+expect netflow_v5_records 1
+expect netflow_v9_records 6
+wait 300
+expect net_played 12
+expect net_note 52
+expect net_last_detail 5
+expect net_last_kind 2
+expect net_last_detail 5
+shot net-info-netflow.png
+expect net_log_count 3
+expect net_kind0 2
+expect net_detail0 5
+expect net_ip0 3232235777
+expect net_kind1 0
+expect net_len1 64
+expect net_len2 56
+expect net_screen 1
+expect net_log_count 3
+air_dhcp_event 6
+wait 350
+expect net_note 36
+expect net_last_kind 1
+expect net_last_detail 6
+air_udp_hex 2055 00010000
+wait 150
+expect net_note 45
+expect net_last_kind 2
+expect net_last_detail 1
+expect net_log_count 3
+expect net_kind1 1
+expect net_detail1 6
+expect net_kind2 2
+expect net_detail2 5
+wait 1200
+shot net-info-dhcp.png
+tap REC
+wait 100
+expect net_screen 0
+expect memory 0

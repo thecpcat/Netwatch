@@ -1,0 +1,11 @@
+{
+  "source": "https://github.com/touhidurrr/iplist-youtube",
+  "branch": "main",
+  "revision": "ad55fba37c47d67423f80c4324bd4e7a24a4fc64",
+  "files": [
+    "https://raw.githubusercontent.com/touhidurrr/iplist-youtube/ad55fba37c47d67423f80c4324bd4e7a24a4fc64/lists/cidr4.txt",
+    "https://raw.githubusercontent.com/touhidurrr/iplist-youtube/ad55fba37c47d67423f80c4324bd4e7a24a4fc64/lists/cidr6.txt"
+  ],
+  "license": "BSD-3-Clause",
+  "license_file": "LICENSE"
+}

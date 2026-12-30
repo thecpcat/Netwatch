@@ -1,13 +1,13 @@
-# OFFWORLD – Handbuch
+# Netwatch – Handbuch
 
-**Eine Firmware für das M-VAVE FM-1 von swtdr34mz.**
+**Eine Firmware für das M-VAVE FM-1.**
 Ein Drone-Synth im Geist der großen Science-Fiction-Filmmusik der 80er: kolossale Brass-Flächen, endloser Hall,
 Regen auf Neon. Auf dem Display läuft dazu ein Film: eine Stadt bei Nacht, die auf dein Spiel reagiert.
 
 > Inoffiziell: nicht von M-VAVE hergestellt, unterstützt oder geprüft. Die Installation ersetzt die Firmware des
 > FM-1 und kann die Garantie kosten. Auf eigene Gefahr.
 
-![OFFWORLD](img/page-main.png) ![Die Szenen](img/scenes.png)
+![Netwatch](img/page-main.png) ![Die Szenen](img/scenes.png)
 
 ---
 
@@ -18,7 +18,7 @@ Regen auf Neon. Auf dem Display läuft dazu ein Film: eine Stadt bei Nacht, die 
    (Sweetspots), ihr Name leuchtet auf.
 3. Drück **PLAY** (DRONE): Die Noten bleiben stehen, darunter klingt ein tiefer Grundton. Jetzt hast du beide
    Hände frei für die Regler.
-4. Dreh am **PRESET**-Regler: OFFWORLD BRASS, NEON TOWER, PYRAMID HALL, LAST SUNRISE, SKYLINE, DEEP SECTOR,
+4. Dreh am **PRESET**-Regler: NETWATCH BRASS, NEON TOWER, PYRAMID HALL, LAST SUNRISE, SKYLINE, DEEP SECTOR,
    ACID SKY.
 5. Tipp zweimal auf **HOME**: Das Display zeigt dir alle Bedienelemente mit ihrer Funktion.
 
@@ -55,7 +55,7 @@ Jedes Preset merkt sich seine eigenen Regler. **HOME** eine Sekunde halten setzt
 | PLAY | **DRONE**: Noten bleiben stehen, eine Taste ohne gedrückte Taste startet einen neuen Akkord; tiefer Grundton darunter |
 | SEQ | **LOW HOLD**: Die Noten des Low Split bleiben stehen, eine neue tiefe Note ersetzt sie |
 | ARP | **EPIC**: ein Finger spielt Grundton, Quinte und Oktave |
-| REC (antippen) | **MEMORY**: die letzten 3 Sekunden werden zu einer schwebenden Wolke eingefroren; nochmal: sie blendet aus |
+| REC (antippen) | **NET INFO**: IPv4, MAC, AP/SSID, TKIP/AES und die letzten drei ICMP-Pakete; nochmal: Stadt |
 | REC (1 s halten) | Alle Noten loslassen |
 | SAVE | Was gerade klingt, als Cue speichern |
 | SEL | Seite **SPLIT** (nochmal: zurück); SEL halten + Taste: der Split dort |
@@ -136,7 +136,7 @@ Hologramm folgen der Lautstärke, RAIN bringt den Regen, Donner den Blitz.
 ## 11. Speichern
 
 Einstellungen, Presets und Cues speichern sich selbst. Weil das FM-1 beim Schreiben in den Speicher den Ton kurz
-anhält, wartet OFFWORLD dafür auf einen ruhigen Moment (keine Note, kein Cue, kein MEMORY). Wer einen Drone
+anhält, wartet Netwatch dafür auf einen ruhigen Moment (keine Note, kein Cue, kein MEMORY). Wer einen Drone
 durchgehend laufen lässt und dann ausschaltet, verliert die letzte Änderung.
 
 ## 12. Auf dem Display
@@ -153,7 +153,7 @@ Unten stehen die Stimmen (oder Grundton und Skala), **CPU** (Auslastung) und **X
 ---
 
 OFFWORLD von swtdr34mz · MPL-2.0 · Gebaut auf fm1-base (Charles Vestal) und felucca-bsp (Leo Kuroshita,
-Hügelton Instruments). Quellcode: https://github.com/swtdr34mz-afk/OFFWORLD
+Hügelton Instruments). Quellcode: https://github.com/thecpcat/Netwatch
 
 ## MIDI CC
 

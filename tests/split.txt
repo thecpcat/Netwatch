@@ -1,4 +1,4 @@
-# OFFWORLD: the low split, LOW HOLD, the melody that follows it, pressure
+# Netwatch: the low split, LOW HOLD, the melody that follows it, pressure
 wait 3200
 # SEL: the SPLIT page; SPLIT one octave down
 tap SEL

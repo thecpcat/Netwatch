@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (OFFWORLD) */
-/* OFFWORLD: input, the knobs and their sweetspots, DRONE, EPIC, the low split and the melody that follows it,
+/* Netwatch: input, the knobs and their sweetspots, DRONE, EPIC, the low split and the melody that follows it,
  * pressure, the pages, settings. Part of the unity build (device/unity.c, host/plat_host.c), after the platform:
  * gfx.c and announce.c are in scope. The sound is dsp/engine.c, the film on the screen film.c.
  *
@@ -16,12 +16,17 @@
  *   PLAY            DRONE: every note stays (a key with no key down on its side starts a new chord), a deep root
  *   SEQ             LOW HOLD: the low split's notes stay (a new low note replaces them); the right hand plays free
  *   ARP             EPIC: root, fifth and octave from one finger
- *   REC held 1 s    every note let go
+ *   REC             parsed NetFlow list (again: back); held 1 s: every note let go
  * The melody: with the split on and FOLLOW on, the right hand plays in SCALE from the low split's note (the lowest
  * that sounds, or the last one): SNAP moves every key to the scale's note at or below it, WHITE puts the scale on the
  * white keys (the black keys rest). */
 #include "fastmath.h"
 #include "engine.h"
+#include "fm1-base/wifi/wifi_ip.h"
+#include "netflow.h"
+#include "netwatch.h"
+#include "rec_list.h"
+#include "rec_list.c"
 
 #define SET_MAGIC 0x32574F46u            /* "FOW2" (0.4): the settings record; FOW1 (0.1 .. 0.3) is taken over */
 #define NCUE 8
@@ -181,7 +186,7 @@ static void settings_load(void)
     if (r == (int)sizeof(settings_t) && u.now.magic == SET_MAGIC) {
         set = u.now;
     } else if ((r == 48 || r == (int)sizeof(settings_v1_t)) && u.v1.magic == SET_MAGIC_V1) {
-        /* an older OFFWORLD's: its knobs and settings kept, RAIN CITY (the second preset) gone */
+        /* an older generation's: its knobs and settings kept, RAIN CITY (the second preset) gone */
         const settings_v1_t *o = &u.v1;
         uint32_t i, j = 0, k;
         settings_defaults();
@@ -238,6 +243,359 @@ static void settings_save(void)
 #define PR (PRESETS[set.preset])
 
 static void sound(void);                 /* (after the night: RAIN follows it) */
+
+#define NET_KEY 40000u
+#define NET_LOG_N 3u
+typedef struct {
+    uint32_t src_ip;
+    uint16_t payload_len;
+    uint8_t kind;
+    uint8_t detail;
+} netwatch_log_t;
+static struct {
+    netwatch_queue_t q;
+    netwatch_log_t log[NET_LOG_N];
+    uint32_t note_at, note_gate, last_note;
+    uint32_t played, last_len, log_count;
+    uint8_t sounding, note_kind, note_detail;
+} nw;
+
+static void netwatch_record(const netwatch_event_t *ev)
+{
+    nw.log[2] = nw.log[1];
+    nw.log[1] = nw.log[0];
+    nw.log[0].src_ip = ev->src_ip;
+    nw.log[0].payload_len = ev->payload_len;
+    nw.log[0].kind = ev->kind;
+    nw.log[0].detail = ev->detail;
+    if (nw.log_count < NET_LOG_N)
+        nw.log_count++;
+    (void)netwatch_queue_push(&nw.q, ev);
+}
+
+static void netwatch_on_echo(const wifi_ip_echo_event_t *event, void *ctx)
+{
+    netwatch_event_t ev;
+    (void)ctx;
+    ev.src_ip = event->src_ip;
+    ev.payload_len = event->payload_len;
+    ev.sequence = event->sequence;
+    ev.now_us = event->now_us;
+    ev.kind = NETWATCH_EVENT_ICMP;
+    ev.detail = 0;
+    netwatch_record(&ev);
+}
+
+static void netwatch_on_dhcp(const wifi_ip_dhcp_event_t *event, void *ctx)
+{
+    netwatch_event_t ev;
+    (void)ctx;
+    ev.src_ip = event->src_ip;
+    ev.payload_len = event->payload_len;
+    ev.sequence = 0;
+    ev.now_us = 0;
+    ev.kind = NETWATCH_EVENT_DHCP;
+    ev.detail = event->type;
+    netwatch_record(&ev);
+}
+
+static netflow_t netflow;
+static struct wifi_ip *netflow_ip;
+static rec_list_t rec_flows;
+static uint8_t rec_redraw;
+
+static void netwatch_on_flow(const netflow_flow_t *flow, void *ctx)
+{
+    (void)ctx;
+    if (!netflow_ip)
+        return;
+    rec_list_receive(&rec_flows, flow);
+    rec_redraw = 1;
+}
+#ifdef PLAT_HOST
+static unsigned nf_host_bind_test, nf_host_bind_failed, nf_host_sysex_dropped, nf_host_scope_failed;
+#endif
+
+static void netwatch_on_udp(int64_t now_us, uint32_t src_ip, uint16_t src_port, uint32_t dst_ip, uint16_t dst_port,
+                            const uint8_t *p, uint32_t n)
+{
+    (void)dst_ip;
+    if (dst_port == NETFLOW_UDP_PORT) {
+        netwatch_event_t ev;
+        ev.src_ip = src_ip;
+        ev.payload_len = (uint16_t)(n > UINT16_MAX ? UINT16_MAX : n);
+        ev.sequence = src_port;
+        ev.now_us = now_us;
+        ev.kind = NETWATCH_EVENT_NETFLOW;
+        ev.detail = n >= 2u ? (uint8_t)((uint32_t)p[0] << 8 | p[1]) : 0u;
+        netwatch_record(&ev);
+        (void)netflow_datagram_at(&netflow, src_ip, src_port, p, n,
+                                  now_us > 0 ? (uint64_t)now_us / 1000u : 0u);
+    }
+}
+
+void app_wifi_udp(void *ctx, int64_t now_us, uint32_t src_ip, uint16_t src_port, uint32_t dst_ip, uint16_t dst_port,
+                  const uint8_t *p, uint32_t n)
+{
+    if (ctx && ctx == netflow_ip)
+        netwatch_on_udp(now_us, src_ip, src_port, dst_ip, dst_port, p, n);
+}
+
+void app_wifi_attach(struct wifi_ip *wip, int collector)
+{
+    netflow_ip = 0;
+    netflow_init(&netflow);
+    netflow_set_flow_handler(&netflow, netwatch_on_flow, 0);
+    wifi_ip_set_echo_event_handler(wip, netwatch_on_echo, 0);
+    wifi_ip_set_dhcp_event_handler(wip, netwatch_on_dhcp, 0);
+    if (!collector || wip->ap)
+        return;
+    wip->ctx = wip;
+    if (wifi_ip_bind(wip, NETFLOW_UDP_PORT) == 0) {
+        netflow_ip = wip;
+        netflow_set_flow_handler(&netflow, netwatch_on_flow, 0);
+    }
+}
+
+static void netflow_put32(uint8_t *p, uint32_t v)
+{
+    uint32_t i;
+    for (i = 0; i < 5u; i++)
+        p[i] = (uint8_t)(v >> (7u * i) & 127u);
+}
+
+int app_sysex(const uint8_t *p, uint32_t n)
+{
+    uint8_t out[6u + 18u * 5u];
+    const netflow_stats_t *s;
+    uint32_t v[18], i;
+    if (n != 4u || p[0] != 0x7Du || p[1] != 0x4Eu || p[2] != 0x46u || p[3] != 1u)
+        return 0;
+    if (plat_sysex_room() < sizeof out) {
+#ifdef PLAT_HOST
+        nf_host_sysex_dropped++;
+#endif
+        return 1;
+    }
+    s = netflow_stats(&netflow);
+    v[0] = s->received_packets;
+    v[1] = s->parsed_packets;
+    v[2] = s->parsed_flow_records;
+    v[3] = s->v5_flow_records;
+    v[4] = s->v9_flow_records;
+    v[5] = s->template_records;
+    v[6] = s->unsupported_packets;
+    v[7] = s->unsupported_templates;
+    v[8] = s->options_flowsets;
+    v[9] = s->unknown_templates;
+    v[10] = s->malformed_packets;
+    v[11] = s->truncated_packets;
+    v[12] = s->dropped_packets;
+    v[13] = s->exporter_ip;
+    v[14] = s->source_id;
+    v[15] = s->last_version;
+    v[16] = s->exporter_port;
+    v[17] = s->last_result;
+    out[0] = 0xF0u;
+    out[1] = 0x7Du;
+    out[2] = 0x4Eu;
+    out[3] = 0x46u;
+    out[4] = 1u;
+    for (i = 0; i < 18u; i++)
+        netflow_put32(out + 5u + i * 5u, v[i]);
+    out[sizeof out - 1u] = 0xF7u;
+    if (plat_sysex_room() >= sizeof out)
+        (void)plat_sysex_send(out, sizeof out);
+    return 1;
+}
+
+static void netwatch_drain(uint32_t now)
+{
+    netwatch_event_t ev;
+    uint32_t note;
+    if (nw.sounding && (uint32_t)(now - nw.note_at) >= nw.note_gate) {
+        eng_note_off(NET_KEY);
+        nw.sounding = 0;
+    }
+    if (!nw.sounding && netwatch_queue_pop(&nw.q, &ev)) {
+        note = netwatch_event_note(&ev);
+        nw.last_len = ev.payload_len;
+        nw.last_note = note;
+        nw.note_at = now;
+        nw.note_kind = ev.kind;
+        nw.note_detail = ev.detail;
+        nw.note_gate = ev.kind == NETWATCH_EVENT_ICMP ? NETWATCH_NOTE_GATE_MS :
+                       ev.kind == NETWATCH_EVENT_DHCP && ev.detail == 5u ? 320u : 120u;
+        eng_note_on(NET_KEY, (float)note, ev.kind == NETWATCH_EVENT_ICMP ? 0.8f :
+                    ev.kind == NETWATCH_EVENT_DHCP && ev.detail == 5u ? 0.65f :
+                    ev.kind == NETWATCH_EVENT_NETFLOW ? 0.55f : 0.4f);
+        nw.sounding = 1;
+        nw.played++;
+    }
+}
+
+#ifdef PLAT_HOST
+static void nf_host_bind_rx(void *ctx, uint32_t src_ip, uint16_t src_port, const uint8_t *p, uint32_t n, int64_t at_us)
+{
+    (void)ctx, (void)src_ip, (void)src_port, (void)p, (void)n, (void)at_us;
+}
+static void nf_host_scope_test(void)
+{
+    uint8_t packet[72];
+    uint32_t mode;
+    memset(packet, 0, sizeof packet);
+    packet[1] = 5;
+    packet[3] = 1;
+    nf_host_scope_failed = 0;
+    for (mode = 1u; mode <= WIFI_IP_IBSS; mode++) {
+        static struct wifi_ip ip;
+        if (mode == 1u)
+            wifi_ip_ap_init(&ip, (const uint8_t[]){2, 0, 0, 0, 0, 1}, 0x0A000001u, 0);
+        else
+            wifi_ip_ibss_init(&ip, (const uint8_t[]){2, 0, 0, 0, 0, 1}, (const uint8_t[]){2, 0, 0, 0, 0, 2}, 0xA9FE0001u, 0);
+        app_wifi_attach(&ip, 1);
+        app_wifi_udp(&ip, 0, 0x0A000002u, 40000u, 0x0A000001u, NETFLOW_UDP_PORT, packet, sizeof packet);
+        nf_host_scope_failed += !!netflow_ip || wifi_ip_bound(&ip, NETFLOW_UDP_PORT) || netflow.stats.received_packets != 0;
+    }
+}
+static void nf_host_saturate(void)
+{
+    uint32_t *const counters[] = {
+        &netflow.stats.received_packets, &netflow.stats.parsed_packets, &netflow.stats.parsed_flow_records,
+        &netflow.stats.v5_flow_records, &netflow.stats.v9_flow_records, &netflow.stats.template_records,
+        &netflow.stats.unsupported_packets, &netflow.stats.unsupported_templates, &netflow.stats.options_flowsets,
+        &netflow.stats.unknown_templates, &netflow.stats.malformed_packets, &netflow.stats.truncated_packets,
+        &netflow.stats.dropped_packets
+    };
+    uint32_t i;
+    for (i = 0; i < sizeof counters / sizeof counters[0]; i++)
+        *counters[i] = UINT32_MAX;
+}
+static void netflow_host_query(void)
+{
+    const netflow_stats_t *s = netflow_stats(&netflow);
+    printf("netflow packets %u parsed %u flows %u v5 %u v9 %u templates %u "
+           "unsupported %u templates_unsupported %u options %u unknown %u "
+           "malformed %u truncated %u dropped %u version %u exporter %08X "
+           "port %u source %u result %u\n",
+           s->received_packets, s->parsed_packets, s->parsed_flow_records,
+           s->v5_flow_records, s->v9_flow_records, s->template_records,
+           s->unsupported_packets, s->unsupported_templates, s->options_flowsets,
+           s->unknown_templates, s->malformed_packets, s->truncated_packets,
+           s->dropped_packets, s->last_version, s->exporter_ip,
+           s->exporter_port, s->source_id, s->last_result);
+    fflush(stdout);
+}
+
+int app_host_cmd(const char *what, const char *a, const char *b, const char *c, const char *d)
+{
+    if (!strcmp(what, "netflow")) {
+        netflow_host_query();
+        return 1;
+    }
+    if (!strcmp(what, "nf_scope_test")) {
+        nf_host_scope_test();
+        return 1;
+    }
+    if (!strcmp(what, "nf_saturate")) {
+        nf_host_saturate();
+        return 1;
+    }
+    if (!strcmp(what, "nf_bind_test")) {
+        static const uint16_t ports[5] = {40001u, 40002u, 40003u, 40004u, 40005u};
+        uint32_t i;
+        nf_host_bind_test = 0;
+        nf_host_bind_failed = 0;
+        for (i = 0; i < 4u; i++) {
+            if (plat_net_udp_open(ports[i], nf_host_bind_rx, 0) != 0)
+                break;
+            nf_host_bind_test++;
+        }
+        nf_host_bind_failed = plat_net_udp_open(ports[4], nf_host_bind_rx, 0) != 0;
+        if (!nf_host_bind_failed)
+            plat_net_udp_close(ports[4]);
+        for (i = 0; i < 4u; i++)
+            plat_net_udp_close(ports[i]);
+        return 1;
+    }
+    if (!strcmp(what, "rec_reset")) {
+        rec_list_init(&rec_flows);
+        return 1;
+    }
+    if (!strcmp(what, "rec_fill")) {
+        uint32_t n = (uint32_t)atoi(a), i;
+        netflow_flow_t f;
+        for (i = 0; i < n; i++) {
+            memset(&f, 0, sizeof f);
+            f.src_ip = 0xC0A8010Eu;
+            f.dst_ip = 0x08080800u + i + 1u;
+            f.src_port = 51000u;
+            f.dst_port = 443u;
+            f.protocol = 6u;
+            f.version = 9u;
+            rec_list_receive(&rec_flows, &f);
+        }
+        return 1;
+    }
+    if (!strcmp(what, "nw_ping")) {
+        wifi_ip_echo_event_t ev = {
+            (uint32_t)strtoul(b, 0, 0),
+            (uint16_t)atoi(a), (uint16_t)atoi(c), (int64_t)plat_wifi_us()
+        };
+        netwatch_on_echo(&ev, 0);
+        return 1;
+    }
+    if (!strcmp(what, "nf_hex")) {
+        uint8_t packet[640];
+        unsigned long port;
+        uint32_t len = 0;
+        while (a[0] && a[1] && len < sizeof packet) {
+            unsigned v;
+            char byte[3] = {a[0], a[1], 0};
+            if (sscanf(byte, "%2x", &v) != 1)
+                return 1;
+            packet[len++] = (uint8_t)v;
+            a += 2;
+        }
+        if (a[0])
+            return 1;
+        port = b && b[0] ? strtoul(b, 0, 0) : NETFLOW_UDP_PORT;
+        if (!port || port > 65535u || !netflow_ip || !netflow_ip->udp_rx ||
+            !wifi_ip_bound(netflow_ip, NETFLOW_UDP_PORT))
+            return 1;
+        netflow_ip->udp_rx(netflow_ip->ctx, 0, 0xC0A80102u, 40000u, netflow_ip->ip,
+                           (uint16_t)port, packet, len);
+        return 1;
+    }
+    if (!strcmp(what, "nw_flood")) {
+        uint32_t n = (uint32_t)atoi(a), i;
+        for (i = 0; i < n && i < 1000; i++) {
+            wifi_ip_echo_event_t ev = { 0x0A00012Au, (uint16_t)atoi(b), (uint16_t)i, (int64_t)plat_wifi_us() };
+            netwatch_on_echo(&ev, 0);
+        }
+        return 1;
+    }
+    if (!strcmp(what, "nw_clear")) {
+        eng_note_off(NET_KEY);
+        memset(&nw, 0, sizeof nw);
+        return 1;
+    }
+    (void)c, (void)d;
+    if (strcmp(what, "ping") == 0) {
+        wifi_ip_echo_event_t ev;
+        uint32_t len = (uint32_t)atoi(a);
+        if (len > WIFI_IP_ICMP_MAX_LEN - 8u)
+            return 1;
+        ev.src_ip = b && b[0] ? (uint32_t)strtoul(b, 0, 0) : 0xC0A80102u;
+        ev.payload_len = (uint16_t)len;
+        ev.sequence = 0;
+        ev.now_us = 0;
+        netwatch_on_echo(&ev, 0);
+        return 1;
+    }
+    return 0;
+}
+#endif
 
 /* ------------------------------------------------------- knobs: sweetspots --- */
 #define REST 5
@@ -337,6 +695,7 @@ static struct {
     uint8_t kvel[NKEYS];
     uint32_t ptime[NKEYS], pcount;       /* the order the keys went down (MONO goes back to the last one held) */
     uint8_t memory;                      /* MEMORY: the last seconds frozen */
+    uint8_t net_info;
     uint8_t sheet;                       /* the controls drawn over the screen (HOME twice) */
     uint32_t home_last;
     int32_t story_off;                   /* the night: where it is, ms (the clock runs from 19:00) */
@@ -383,6 +742,18 @@ static void int_text(int32_t v, char *b)
     while ((u /= 10u) && n < 11);
     if (v < 0)
         *b++ = '-';
+    while (n)
+        *b++ = t[--n];
+    *b = 0;
+}
+
+static void uint32_text(uint32_t v, char *b)
+{
+    char t[10];
+    unsigned n = 0;
+    do
+        t[n++] = (char)('0' + v % 10u);
+    while (v /= 10u);
     while (n)
         *b++ = t[--n];
     *b = 0;
@@ -710,6 +1081,8 @@ static void holds_changed(void)          /* DRONE or LOW HOLD switched: what no 
 static void all_off(void)
 {
     eng_all_off();
+    nw.sounding = 0;
+    nw.q.write_pos = nw.q.read_pos;
     ui.latched = 0;
     ui.sounding = 0;
     ui.deep = 0.0f;
@@ -1123,6 +1496,13 @@ static void knob(int k, int32_t e)
     const macro_t *mc = &MACROS[k];
     int32_t p, v;
     int zb, za;
+    if (ui.net_info && k == 0) {
+        rec_list_scroll(&rec_flows, e);
+        ui.net_info = 1;
+        ui.knob_at[0] = plat_ms();
+        ui.redraw = 1;
+        return;
+    }
     if (ui.page != PG_MAIN) {
         page_knob(k, e);
         return;
@@ -1260,8 +1640,10 @@ static void input(void)
             ui.head_redraw = 1;
         } else if (k == B_OCTDN || k == B_OCTUP)
             octave(k == B_OCTUP ? 1 : -1);
-        else if (k == B_REC)
+        else if (k == B_REC) {
             ui.rec_t = now;
+            ui.enc_acc[0] = 0;
+        }
         else if (k == B_SAVE)
             ui.save_t = now;
         else if (k == B_FX)
@@ -1310,11 +1692,13 @@ static void input(void)
         }
     }
     if (ui.rec_t) {
-        if (!(btn >> B_REC & 1u)) {      /* a tap: MEMORY, the last seconds frozen / let go */
+        if (!(btn >> B_REC & 1u)) {
             ui.rec_t = 0;
-            ui.memory = (uint8_t)!ui.memory;
-            eng_memory(ui.memory);
-            app_say("MEMORY", ui.memory ? "FROZEN" : "OFF");
+            ui.memory = 0;
+            eng_memory(0);
+            ui.net_info = ui.net_info ? 0u : 1u;
+            ui.scene_at = 0;
+            ui.redraw = 1;
         } else if (now - ui.rec_t >= 1000u) {
             ui.rec_t = 0;
             all_off();
@@ -1497,8 +1881,8 @@ static void batt_update(uint32_t now)
     lvl = 3; chg = 0; raw = 620;         /* the browser has no cell: shown full (as the simulator), so it is seen */
 #endif
 #ifdef PLAT_HOST
-    if (getenv("OFFWORLD_BATT")) {       /* the host: "5" (percent), "C" charging, "U" on USB without a cell */
-        const char *b = getenv("OFFWORLD_BATT");
+    if (getenv("NETWATCH_BATT")) {       /* the host: "5" (percent), "C" charging, "U" on USB without a cell */
+        const char *b = getenv("NETWATCH_BATT");
         if (b[0] == 'C') {
             lvl = 2; chg = 2; raw = 575;
         } else if (b[0] == 'U') {
@@ -1708,11 +2092,11 @@ static void draw_head(void)
     for (y = 0; y < 24; y++)             /* dark glass */
         cv_rect(0, y, 240, 1, RGB(6 + y / 2, 4 + y / 5, 16 + (y * 7) / 10));
     bloom(40.0f, 12.0f, 38.0f, c3(C_CYAN), 0.07f);
-    text_glow(7, 4, &FONT_B, "OFF", C_CYAN, RGB(10, 60, 110));
+    text_glow(7, 4, &FONT_B, "NET", C_CYAN, RGB(10, 60, 110));
     if (lit)
-        text_glow(7 + text_w(&FONT_B, "OFF"), 4, &FONT_B, "WORLD", C_CYAN, RGB(10, 60, 110));
+        text_glow(7 + text_w(&FONT_B, "NET"), 4, &FONT_B, "WATCH", C_CYAN, RGB(10, 60, 110));
     else
-        cv_text(7 + text_w(&FONT_B, "OFF"), 4, &FONT_B, "WORLD", RGB(30, 50, 70));
+        cv_text(7 + text_w(&FONT_B, "NET"), 4, &FONT_B, "WATCH", RGB(30, 50, 70));
     head_chip(100, "DRN", ui.drone);
     head_chip(126, "LOW", ui.lowhold);
     head_chip(152, "EPC", set.epic);
@@ -1922,7 +2306,7 @@ static void draw_sheet(void)
     sheet_btn(4, 2, "PLAY", "DRONE", ui.drone);
     sheet_btn(62, 2, "SEQ", "LOW HOLD", ui.lowhold);
     sheet_btn(120, 2, "ARP", "EPIC", set.epic);
-    sheet_btn(178, 2, "REC", "MEMORY", ui.memory);
+    sheet_btn(178, 2, "REC", "FLOWS", ui.net_info);
     sheet_btn(4, 30, "OCT-/+", "OCTAVE", set.octave != 0);
     sheet_btn(62, 30, "REC 1s", "ALL OFF", 0);
     sheet_btn(120, 30, "HOME 1s", "RESET", 0);
@@ -1960,7 +2344,7 @@ static void draw_sheet(void)
  * bands (the canvas holds 144 rows), each from the same picture in screen rows. */
 #define INTRO_MS 4200u
 static const char *const BOOT[4] = {"> POWER .......... OK", "> CITY GRID ...... ONLINE", "> WEATHER ........ RAIN",
-                                    "> LINK ........... OFFWORLD"};
+                                    "> LINK ........... NETWATCH"};
 
 static void intro_band(int32_t y0, int32_t h, uint32_t ms)
 {
@@ -2044,7 +2428,7 @@ static void intro_band(int32_t y0, int32_t h, uint32_t ms)
         }
         /* the title: each letter buzzes on, then holds */
         if (ms > 1700u) {
-            static const char *const T = "OFFWORLD";
+            static const char *const T = "NETWATCH";
             const felucca_font_t *f = &APP_BIG_FONT;
             int32_t x = 120 - text_w(f, T) / 2;
             for (i = 0; T[i]; i++) {
@@ -2068,19 +2452,171 @@ static void intro_band(int32_t y0, int32_t h, uint32_t ms)
         }
         if (ms > 2500u)                  /* the sign: rain */
             draw_kanji(200, 20, 2, ((ms / 60u) % 9u == 0u && ms < 3300u) ? RGB(80, 20, 60) : C_MAG);
-        if (ms > 3150u) {
-            const char *by = "by swtdr34mz";
-            uint32_t n = (ms - 3150u) / 40u, k;
-            char t[16];
-            for (k = 0; k < 15u && by[k] && k < n; k++)
-                t[k] = by[k];
-            t[k] = 0;
-            cv_text(120 - text_w(&FONT_XS, by) / 2, 108, &FONT_XS, t, RGB(170, 170, 190));
-        }
     }
     for (y = (int32_t)((ms / 40u) & 3u); y < h; y += 4)   /* scanlines */
         px_dim_row(y);
     cv_blit(0, (uint32_t)y0);
+}
+
+static void ipv4_text(uint32_t ip, char *s)
+{
+    char octet[4];
+    uint32_t i;
+    s[0] = 0;
+    for (i = 0; i < 4; i++) {
+        int_text((int32_t)(ip >> (24u - 8u * i) & 255u), octet);
+        if (i)
+            text_cat(s, ".");
+        text_cat(s, octet);
+    }
+}
+
+static uint16_t ipv6_word(const uint8_t *ip, uint8_t index)
+{
+    return (uint16_t)((uint16_t)ip[2u * index] << 8 | ip[2u * index + 1u]);
+}
+
+static void ipv6_text(const uint8_t *ip, char *s)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    uint8_t i = 0, best = 8, longest = 0;
+    s[0] = 0;
+    while (i < 8u) {
+        uint8_t start;
+        if (ipv6_word(ip, i)) {
+            i++;
+            continue;
+        }
+        start = i;
+        while (i < 8u && !ipv6_word(ip, i))
+            i++;
+        if (i - start > longest) {
+            best = start;
+            longest = (uint8_t)(i - start);
+        }
+    }
+    for (i = 0; i < 8u; i++) {
+        char word[5];
+        uint8_t first = 0, n = 0;
+        uint16_t value = ipv6_word(ip, i);
+        if (i == best) {
+            text_cat(s, "::");
+            i = (uint8_t)(i + longest - 1u);
+            continue;
+        }
+        if (i && i != best + longest)
+            text_cat(s, ":");
+        while (first < 3u && !(value & (uint16_t)(0xF000u >> (4u * first))))
+            first++;
+        while (first < 4u)
+            word[n++] = hex[value >> (4u * (3u - first++)) & 15u];
+        word[n] = 0;
+        text_cat(s, word);
+    }
+}
+
+static void peer_text(const rec_flow_t *f, char *s)
+{
+    if (f->ip_version != 6u) {
+        ipv4_text(f->peer, s);
+        return;
+    }
+    ipv6_text(f->peer_ipv6, s);
+    if (text_w(&FONT_S, s) > 144) {
+        char last[5];
+        uint8_t i, start = 0, n = 0;
+        for (i = 0; s[i]; i++) {
+            if (s[i] == ':')
+                start = (uint8_t)(i + 1u);
+        }
+        while (n < 4u && s[start + n]) {
+            last[n] = s[start + n];
+            n++;
+        }
+        last[n] = 0;
+        for (i = 0; i < 4u && s[i] != ':'; i++)
+            ;
+        s[i] = 0;
+        text_cat(s, ":...:");
+        text_cat(s, last);
+    }
+}
+
+static void draw_network(void)
+{
+    uint32_t i, view = rec_flows.top;
+    char text[48], num[24];
+    cv_begin(240, 144, C_BLACK);
+    cv_rect(3, 3, 234, 18, RGB(4, 4, 12));
+    cv_rect(3, 3, 2, 18, C_MAG);
+    cv_text(9, 4, &FONT_S, "REC / FLOWS", C_CYAN);
+    cv_text(232 - text_w(&FONT_T, "REC:BACK"), 7, &FONT_T, "REC:BACK", RGB(150, 140, 170));
+    cv_text(7, 25, &FONT_T, "#", RGB(150, 140, 170));
+    cv_text(23, 25, &FONT_T, "D", RGB(150, 140, 170));
+    cv_text(35, 25, &FONT_T, "PEER", RGB(150, 140, 170));
+    cv_text(231 - text_w(&FONT_T, "HITS"), 25, &FONT_T, "HITS", RGB(150, 140, 170));
+    cv_rect(5, 36, 229, 1, RGB(50, 20, 65));
+    for (i = 0; i < REC_VISIBLE && view + i < rec_flows.count; i++) {
+        const rec_flow_t *f = &rec_flows.rows[view + i];
+        int32_t y = 41 + (int32_t)i * 17;
+        uint16_t color = view + i == rec_flows.selected ? C_WHITE : i & 1u ? RGB(170, 185, 205) : C_CYAN;
+        if (view + i == rec_flows.selected)
+            cv_rect(4, y - 2, 231, 18, RGB(12, 32, 45));
+        int_text((int32_t)view + (int32_t)i + 1, num);
+        cv_text(7, y, &FONT_T, num, RGB(150, 140, 170));
+        static const char directions[] = "LOIX";
+        text[0] = directions[f->direction];
+        text[1] = 0;
+        cv_text(23, y, &FONT_S, text, color);
+        peer_text(f, text);
+        cv_text(35, y, &FONT_S, text, color);
+        uint32_text(f->hits, num);
+        cv_text(231 - text_w(&FONT_S, num), y, &FONT_S, num, color);
+    }
+    if (!rec_flows.count)
+        cv_text(9, 58, &FONT_S, "WAIT FOR NETFLOW V5 / V9", RGB(150, 140, 170));
+    if (rec_flows.count > REC_VISIBLE) {
+        int32_t h = 100, top = (int32_t)(h * rec_flows.top / rec_flows.count);
+        int32_t size = h * REC_VISIBLE / (int32_t)rec_flows.count;
+        if (size < 3)
+            size = 3;
+        cv_rect(237, 38, 2, h, RGB(50, 20, 65));
+        cv_rect(237, 38 + top, 2, size, C_MAG);
+    }
+    cv_blit(0, 0);
+    cv_begin(240, 32, C_BLACK);
+    if (rec_flows.count) {
+        const rec_flow_t *f = &rec_flows.rows[rec_flows.selected];
+        char flags[3], direction[2];
+        static const char hex[] = "0123456789ABCDEF";
+        text[0] = 0;
+        text_cat(text, rec_service(f));
+        text_cat(text, " D");
+        direction[0] = "LOIX"[f->direction];
+        direction[1] = 0;
+        text_cat(text, direction);
+        text_cat(text, ":");
+        int_text(f->peer_port, num);
+        text_cat(text, num);
+        cv_text(7, 2, &FONT_S, text, C_AMBER);
+        uint32_text(f->bytes, num);
+        text_cat(num, " B");
+        cv_text(231 - text_w(&FONT_T, num), 4, &FONT_T, num, C_CYAN);
+        flags[0] = hex[f->tcp_flags >> 4];
+        flags[1] = hex[f->tcp_flags & 15u];
+        flags[2] = 0;
+        text[0] = 0;
+        text_cat(text, "FLAGS ");
+        text_cat(text, flags);
+        text_cat(text, " / ");
+        int_text(f->protocol, num);
+        text_cat(text, num);
+        cv_text(7, 20, &FONT_S, text, RGB(170, 185, 205));
+        uint32_text(f->packets, num);
+        text_cat(num, " P");
+        cv_text(231 - text_w(&FONT_T, num), 22, &FONT_T, num, C_CYAN);
+    }
+    cv_blit(0, 144);
 }
 
 static void draw_intro(uint32_t ms)
@@ -2107,6 +2643,8 @@ void app_render(int32_t *lr, uint32_t n, uint32_t master_q12)
 void app_panic(void)
 {
     eng_panic();
+    nw.sounding = 0;
+    nw.q.write_pos = nw.q.read_pos;
     ui.latched = ui.sounding = 0;
     ui.deep = 0.0f;
 }
@@ -2121,6 +2659,7 @@ void app_splash(void)
 
 void app_ui_init(void)
 {
+    plat_wifi_on(1);
     touch_on(1);
     lcd_fill(0, 0, 240, 240, C_BLACK);
     ui.rnd = 0x51ED270Bu;
@@ -2132,13 +2671,19 @@ void app_ui_init(void)
     ui.intro_t0 = plat_ms();
 }
 
-void app_redraw(void) { ui.redraw = ui.head_redraw = 1; }   /* (the screen mirror lost a part) */
+void app_redraw(void)
+{
+    ui.redraw = ui.head_redraw = 1;
+    if (ui.net_info)
+        ui.net_info = 1;
+}
 
 void app_frame(void)
 {
     uint32_t now = plat_ms(), pkt, k;
     int port;
     input();
+    netwatch_drain(now);
     lights();
     while (plat_midi_in(&pkt, &port)) {  /* MIDI in plays the brass (any channel) */
         uint32_t st = (pkt >> 8) & 0xFFu, d1 = (pkt >> 16) & 0x7Fu, d2 = (pkt >> 24) & 0x7Fu;
@@ -2166,7 +2711,7 @@ void app_frame(void)
             preset_load((int32_t)(d1 % NPRESETS) - (int32_t)set.preset);
     }
     if (ann_on() && ann_where()) {
-        char t[64] = "OFFWORLD. ";
+        char t[64] = "NETWATCH. ";
         text_cat(t, PR.name);
         ann_say(t, 0, ANN_NOW);
     }
@@ -2214,6 +2759,15 @@ void app_frame(void)
         ui.head_redraw = 1;
     if ((now & 511u) < 20u)
         weather();
+    if (ui.net_info) {
+        if (rec_redraw || ui.net_info == 1u) {
+            rec_redraw = 0;
+            ui.scene_at = now;
+            ui.net_info = 2;
+            draw_network();
+        }
+        return;
+    }
     if (ui.sheet) {                      /* the controls, drawn (a few times a second: what is on, live) */
         if (now - ui.scene_at >= 200u || ui.sheet == 1) {
             ui.scene_at = now;
@@ -2266,6 +2820,58 @@ void app_backup_restored(void)
 #ifdef PLAT_HOST
 int app_expect(const char *what, int *got)
 {
+    if (!strncmp(what, "netflow_", 8)) {
+        const netflow_stats_t *s = netflow_stats(&netflow);
+        if (!strcmp(what, "netflow_bind_sockets"))
+            *got = (int)nf_host_bind_test;
+        else if (!strcmp(what, "netflow_bind_failed"))
+            *got = (int)nf_host_bind_failed;
+        else if (!strcmp(what, "netflow_scope_failed"))
+            *got = (int)nf_host_scope_failed;
+        else if (!strcmp(what, "netflow_bind_capacity"))
+            *got = WIFI_IP_PORTS;
+        else if (!strcmp(what, "netflow_sysex_dropped"))
+            *got = (int)nf_host_sysex_dropped;
+        else if (!strcmp(what, "netflow_packets"))
+            *got = (int)s->received_packets;
+        else if (!strcmp(what, "netflow_parsed_packets"))
+            *got = (int)s->parsed_packets;
+        else if (!strcmp(what, "netflow_flow_records"))
+            *got = (int)s->parsed_flow_records;
+        else if (!strcmp(what, "netflow_v5_records"))
+            *got = (int)s->v5_flow_records;
+        else if (!strcmp(what, "netflow_v9_records"))
+            *got = (int)s->v9_flow_records;
+        else if (!strcmp(what, "netflow_templates"))
+            *got = (int)s->template_records;
+        else if (!strcmp(what, "netflow_unsupported"))
+            *got = (int)s->unsupported_packets;
+        else if (!strcmp(what, "netflow_unsupported_templates"))
+            *got = (int)s->unsupported_templates;
+        else if (!strcmp(what, "netflow_options"))
+            *got = (int)s->options_flowsets;
+        else if (!strcmp(what, "netflow_unknown_templates"))
+            *got = (int)s->unknown_templates;
+        else if (!strcmp(what, "netflow_malformed"))
+            *got = (int)s->malformed_packets;
+        else if (!strcmp(what, "netflow_truncated"))
+            *got = (int)s->truncated_packets;
+        else if (!strcmp(what, "netflow_dropped"))
+            *got = (int)s->dropped_packets;
+        else if (!strcmp(what, "netflow_last_version"))
+            *got = s->last_version;
+        else if (!strcmp(what, "netflow_exporter_ip"))
+            *got = (int)s->exporter_ip;
+        else if (!strcmp(what, "netflow_exporter_port"))
+            *got = s->exporter_port;
+        else if (!strcmp(what, "netflow_source_id"))
+            *got = (int)s->source_id;
+        else if (!strcmp(what, "netflow_last_result"))
+            *got = s->last_result;
+        else
+            return 0;
+        return 1;
+    }
     if (!strncmp(what, "km", 2) && what[2] >= '0' && what[2] <= '3')
         *got = KM[what[2] - '0'];
     else if (!strcmp(what, "preset"))
@@ -2304,6 +2910,36 @@ int app_expect(const char *what, int *got)
         *got = ui.cue_cur;
     else if (!strcmp(what, "memory"))
         *got = ui.memory;
+    else if (!strcmp(what, "net_screen"))
+        *got = ui.net_info != 0;
+    else if (!strcmp(what, "net_log_count"))
+        *got = (int)nw.log_count;
+    else if (!strncmp(what, "net_ip", 6) && what[6] >= '0' && what[6] <= '2' && !what[7])
+        *got = (int)nw.log[what[6] - '0'].src_ip;
+    else if (!strncmp(what, "net_len", 7) && what[7] >= '0' && what[7] <= '2' && !what[8])
+        *got = nw.log[what[7] - '0'].payload_len;
+    else if (!strncmp(what, "net_kind", 8) && what[8] >= '0' && what[8] <= '2' && !what[9])
+        *got = nw.log[what[8] - '0'].kind;
+    else if (!strncmp(what, "net_detail", 10) && what[10] >= '0' && what[10] <= '2' && !what[11])
+        *got = nw.log[what[10] - '0'].detail;
+    else if (!strcmp(what, "net_last_kind"))
+        *got = nw.note_kind;
+    else if (!strcmp(what, "net_last_detail"))
+        *got = nw.note_detail;
+    else if (!strcmp(what, "net_sounding"))
+        *got = nw.sounding;
+    else if (!strcmp(what, "net_pairwise") || !strcmp(what, "net_group") ||
+             (!strncmp(what, "net_mac", 7) && what[7] >= '0' && what[7] <= '5' && !what[8])) {
+        struct plat_wifi_sta_info st;
+        if (!plat_wifi_sta_info(&st))
+            *got = -1;
+        else if (what[4] == 'p')
+            *got = st.pairwise;
+        else if (what[4] == 'g')
+            *got = st.group;
+        else
+            *got = st.mac[what[7] - '0'];
+    }
     else if (!strcmp(what, "sheet"))
         *got = ui.sheet;
     else if (!strcmp(what, "story"))
@@ -2338,8 +2974,50 @@ int app_expect(const char *what, int *got)
         *got = KM[what[1] - '1'];
     else if (!strncmp(what, "zone", 4) && what[4] >= '1' && what[4] <= '4')
         *got = zone_at(&MACROS[what[4] - '1'], KM[what[4] - '1']);
+    else if (!strcmp(what, "rec_count"))
+        *got = (int)rec_flows.count;
+    else if (!strncmp(what, "rec_d", 5) && what[5] >= '0' && what[5] <= '3' && !what[6]) {
+        uint8_t direction = (uint8_t)(what[5] - '0');
+        uint32_t i, n = 0;
+        for (i = 0; i < rec_flows.count; i++)
+            n += rec_flows.rows[i].direction == direction;
+        *got = (int)n;
+    }
+    else if (!strcmp(what, "rec_total"))
+        *got = (int)rec_flows.total_flows;
+    else if (!strcmp(what, "rec_evicted"))
+        *got = (int)rec_flows.evicted;
+    else if (!strcmp(what, "rec_selected"))
+        *got = (int)rec_flows.selected;
+    else if (!strcmp(what, "rec_top"))
+        *got = (int)rec_flows.top;
+    else if (!strcmp(what, "rec_identity"))
+        *got = (int)rec_flows.rows[rec_flows.selected].identity;
+    else if (!strcmp(what, "rec_cuts"))
+        *got = (int)cv_cuts;
+    else if (!strncmp(what, "rec_hits", 8) && what[8] >= '0' && what[8] <= '9')
+        *got = (int)rec_flows.rows[what[8] - '0'].hits;
+    else if (!strncmp(what, "rec_peer", 8) && what[8] >= '0' && what[8] <= '9')
+        *got = (int)rec_flows.rows[what[8] - '0'].peer;
+    else if (!strncmp(what, "rec_port", 8) && what[8] >= '0' && what[8] <= '9')
+        *got = rec_flows.rows[what[8] - '0'].peer_port;
+    else if (!strncmp(what, "rec_bytes", 9) && what[9] >= '0' && what[9] <= '9')
+        *got = (int)rec_flows.rows[what[9] - '0'].bytes;
+    else if (!strcmp(what, "net_played"))
+        *got = (int)nw.played;
+    else if (!strcmp(what, "net_dropped"))
+        *got = (int)nw.q.dropped;
+    else if (!strcmp(what, "net_note"))
+        *got = (int)nw.last_note;
+    else if (!strcmp(what, "net_gate"))
+        *got = nw.sounding;
+    else if (!strcmp(what, "net_payload"))
+        *got = (int)nw.last_len;
+    else if (!strcmp(what, "net_queue"))
+        *got = (int)(nw.q.write_pos - nw.q.read_pos);
     else
         return 0;
     return 1;
 }
+void app_host_ms(void) { netwatch_drain(plat_ms()); }
 #endif

@@ -1,8 +1,8 @@
 # Builds the firmware (.fwsc, installable on an FM-1) on GitHub's machines, which can reach JieLi's toolchain server.
 # Also runs the host simulator's tests (a failing test does not stop the build).
-# Result: Actions tab > the run > "Artifacts" > offworld-firmware.
-# On a tag (v0.1, v1.0 ...) the release gets the .fwsc. Every push to main also puts OFFWORLD in the browser
-# (fm1-base's emulator: the same app compiled to WebAssembly) on GitHub Pages: https://swtdr34mz-afk.github.io/OFFWORLD/emu/
+# Result: Actions tab > the run > "Artifacts" > netwatch-firmware.
+# On a tag (v0.1, v1.0 ...) the release gets the .fwsc. Every push to main also puts Netwatch in the browser
+# (fm1-base's emulator: the same app compiled to WebAssembly) on GitHub Pages: https://github.com/thecpcat/Netwatch/emu/
 # (the Firmware Hub card's play key, fmhub.json "play"; Settings > Pages > Source: GitHub Actions).
 name: Build firmware
 on:
@@ -37,11 +37,11 @@ jobs:
         continue-on-error: true      # a failing test is shown in the log but does not stop the firmware build
         run: |
           python3 fm1-base/tools/build.py . --host
-          build/host/offworld_host tests/basic.txt build/host
-          build/host/offworld_host tests/split.txt build/host
-          build/host/offworld_host tests/glide.txt build/host
-          build/host/offworld_host tests/world.txt build/host
-          build/host/offworld_host tests/midi.txt build/host
+          build/host/netwatch_host tests/basic.txt build/host
+          build/host/netwatch_host tests/split.txt build/host
+          build/host/netwatch_host tests/glide.txt build/host
+          build/host/netwatch_host tests/world.txt build/host
+          build/host/netwatch_host tests/midi.txt build/host
 
       - name: JieLi toolchain
         run: fm1-base/tools/get_toolchain.sh "$HOME/.jieli"
@@ -83,7 +83,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: offworld-firmware
+          name: netwatch-firmware
           path: |
             build/*.fwsc
             build/*.bin
@@ -100,7 +100,7 @@ jobs:
             build/firmware.json
 
   emulator:
-    # OFFWORLD in the browser: tools/build.py --web (Emscripten), the page and app.wasm in build/emu
+    # Netwatch in the browser: tools/build.py --web (Emscripten), the page and app.wasm in build/emu
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -116,6 +116,9 @@ jobs:
           git -C "$RUNNER_TEMP/emsdk" checkout -q a2b92777574c2feda07994cd4f1079a3dfc151f8
           "$RUNNER_TEMP/emsdk/emsdk" install 6.0.10
           "$RUNNER_TEMP/emsdk/emsdk" activate 6.0.10
+
+      - name: Project toolchain (pinned Zig and fm1-reader)
+        run: fm1-base/tools/setup_toolchain.sh --only zig,fm1-reader
 
       - name: The emulator
         run: |
@@ -134,8 +137,8 @@ jobs:
               f = pathlib.Path('_site') / k; f.parent.mkdir(parents=True, exist_ok=True); f.write_text(v, encoding='utf-8')
           shutil.copytree('fm1-base/web/fonts', '_site/fonts', dirs_exist_ok=True)
           PY
-          printf '%s\n' '<!doctype html><meta charset="utf-8"><title>OFFWORLD</title>' \
-            '<meta http-equiv="refresh" content="0; url=emu/"><a href="emu/">OFFWORLD in the browser</a>' > _site/index.html
+          printf '%s\n' '<!doctype html><meta charset="utf-8"><title>Netwatch</title>' \
+            '<meta http-equiv="refresh" content="0; url=emu/"><a href="emu/">Netwatch in the browser</a>' > _site/index.html
           ls -la _site _site/emu
 
       - uses: actions/upload-pages-artifact@v3

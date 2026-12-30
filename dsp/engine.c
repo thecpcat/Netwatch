@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: MPL-2.0
  * Copyright (C) 2026 swtdr34mz (OFFWORLD) */
-/* OFFWORLD's sound engine (engine.h). Single precision only, no double, no libc.
+/* Netwatch's sound engine (engine.h). Single precision only, no double, no libc.
  * The render works in chunks of 32 frames: the envelopes, the pitches, the filters' coefficients and the effects'
  * modulation are updated per chunk, the oscillators, filters and effects per sample. */
 #include "engine.h"
@@ -22,7 +22,7 @@ const macro_t MACROS[4] = {
 
 /* name, o2 semitones, o2 pulse, width, o2 level, sub, cutoff, envelope octaves, resonance, velocity, macros */
 const preset_t PRESETS[NPRESETS] = {
-    {"OFFWORLD BRASS", 0.0f, 0, 0.50f, 1.00f, 0.35f, 260.0f, 4.6f, 0.20f, 0.60f, {45, 35, 85, 0}},
+    {"NETWATCH BRASS", 0.0f, 0, 0.50f, 1.00f, 0.35f, 260.0f, 4.6f, 0.20f, 0.60f, {45, 35, 85, 0}},
     {"NEON TOWER", 7.0f, 0, 0.50f, 0.60f, 0.20f, 600.0f, 3.6f, 0.25f, 0.70f, {45, 35, 50, 0}},
     {"PYRAMID HALL", 12.0f, 0, 0.50f, 0.55f, 0.30f, 300.0f, 4.0f, 0.10f, 0.50f, {105, 70, 115, 35}},
     {"LAST SUNRISE", 19.0f, 0, 0.50f, 0.42f, 0.15f, 650.0f, 2.4f, 0.12f, 0.50f, {105, 70, 50, 35}},
