@@ -2,7 +2,7 @@
 # environment (the workflow sets it; for a local build: X0X_FONTSET=terminus python3 fm1-base/tools/build.py . --host)
 name = "netwatch"
 title = "Netwatch"
-id_prefix = "FM-1_576"
+id_prefix = "FM-1_437"
 usb_manufacturer = "swtdr34mz"
 usb_product = "Netwatch FM-1"     # the USB name (the MIDI port in a DAW)
 o2 = ["dsp/engine.c", "netflow.c"] # the sound engine and the bounded NetFlow parser
