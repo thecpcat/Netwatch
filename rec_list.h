@@ -17,12 +17,15 @@ typedef struct {
     uint32_t hits;
     uint64_t identity;
     uint32_t seen;
+    uint8_t peer_ipv6[16];
+    uint8_t local_ipv6[16];
     uint16_t peer_port;
     uint16_t local_port;
     uint16_t out_interface;
     uint8_t protocol;
     uint8_t tcp_flags;
-    uint8_t outgoing;
+    uint8_t ip_version;
+    uint8_t direction;
 } rec_flow_t;
 
 typedef struct {
@@ -37,6 +40,11 @@ typedef struct {
 } rec_list_t;
 
 void rec_list_init(rec_list_t *list);
-void rec_list_receive(rec_list_t *list, const netflow_flow_t *flow, uint32_t local_ip, uint32_t local_mask);
+void rec_list_receive(rec_list_t *list, const netflow_flow_t *flow);
 void rec_list_scroll(rec_list_t *list, int32_t delta);
 const char *rec_service(const rec_flow_t *flow);
+
+#define REC_DIR_L 0u
+#define REC_DIR_O 1u
+#define REC_DIR_I 2u
+#define REC_DIR_X 3u

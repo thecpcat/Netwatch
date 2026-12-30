@@ -2,6 +2,7 @@
  * Copyright (C) 2026 swtdr34mz (OFFWORLD)
  * Netwatch REC: bounded, frequency-sorted flow aggregation and bounded scrolling. */
 #include "rec_list.h"
+#include "rec_youtube_networks.h"
 #ifdef __PI32V2__
 extern void *memset(void *, int, unsigned);
 #else
@@ -13,10 +14,77 @@ static void add(uint32_t *value, uint32_t increment)
     *value = UINT32_MAX - *value < increment ? UINT32_MAX : *value + increment;
 }
 
+static int rec_ipv4_private(uint32_t ip)
+{
+    return (ip & 0xFF000000u) == 0x0A000000u ||
+           (ip & 0xFFF00000u) == 0xAC100000u ||
+           (ip & 0xFFFF0000u) == 0xC0A80000u;
+}
+
+static int rec_ipv6_youtube(const uint8_t *ip)
+{
+    uint32_t i;
+    uint8_t j;
+    for (i = 0; i < REC_YOUTUBE_IPV6_COUNT; i++) {
+        for (j = 0; j < 16u; j++)
+            if ((ip[j] & rec_youtube_ipv6[i][1][j]) != rec_youtube_ipv6[i][0][j])
+                break;
+        if (j == 16u)
+            return 1;
+    }
+    return 0;
+}
+
+static int rec_ipv4_youtube(uint32_t ip)
+{
+    uint32_t i;
+    for (i = 0; i < REC_YOUTUBE_IPV4_COUNT; i++)
+        if ((ip & rec_youtube_ipv4[i][1]) == rec_youtube_ipv4[i][0])
+            return 1;
+    return 0;
+}
+
+static void normalized_flow(rec_flow_t *f, const netflow_flow_t *flow)
+{
+    int out, in;
+    memset(f, 0, sizeof *f);
+    if (flow->ip_version == 6u) {
+        uint8_t i;
+        const uint8_t *peer;
+        out = 0;
+        in = 0;
+        f->ip_version = 6u;
+        f->direction = REC_DIR_X;
+        peer = flow->src_ipv6;
+        for (i = 0; i < 16u; i++) {
+            f->peer_ipv6[i] = peer[i];
+            f->local_ipv6[i] = flow->dst_ipv6[i];
+        }
+    } else {
+        out = rec_ipv4_private(flow->src_ip);
+        in = rec_ipv4_private(flow->dst_ip);
+        f->direction = out ? in ? REC_DIR_L : REC_DIR_O : in ? REC_DIR_I : REC_DIR_X;
+        out = out && !in;
+        f->ip_version = 4u;
+        f->peer = out ? flow->dst_ip : flow->src_ip;
+        f->local = out ? flow->src_ip : flow->dst_ip;
+    }
+    f->peer_port = out ? flow->dst_port : flow->src_port;
+    f->local_port = out ? flow->src_port : flow->dst_port;
+    f->protocol = flow->protocol;
+}
+
 static int selected_flow(const rec_flow_t *a, const rec_flow_t *b)
 {
-    return a->peer == b->peer && a->local == b->local && a->peer_port == b->peer_port &&
-           a->local_port == b->local_port && a->protocol == b->protocol;
+    uint8_t i;
+    if (a->peer != b->peer || a->local != b->local || a->peer_port != b->peer_port ||
+        a->local_port != b->local_port || a->protocol != b->protocol || a->ip_version != b->ip_version)
+        return 0;
+    if (a->ip_version == 6u)
+        for (i = 0; i < 16u; i++)
+            if (a->peer_ipv6[i] != b->peer_ipv6[i] || a->local_ipv6[i] != b->local_ipv6[i])
+                return 0;
+    return 1;
 }
 
 static int later(const rec_flow_t *a, const rec_flow_t *b)
@@ -46,18 +114,13 @@ void rec_list_scroll(rec_list_t *list, int32_t delta)
     list->selected_identity = list->rows[list->selected].identity;
 }
 
-void rec_list_receive(rec_list_t *list, const netflow_flow_t *flow, uint32_t local_ip, uint32_t local_mask)
+void rec_list_receive(rec_list_t *list, const netflow_flow_t *flow)
 {
     uint32_t i, index = list->count;
-    int out = (flow->src_ip & local_mask) == (local_ip & local_mask);
-    int in = (flow->dst_ip & local_mask) == (local_ip & local_mask);
-    rec_flow_t f;
+    rec_flow_t candidate, f;
+    normalized_flow(&candidate, flow);
     for (i = 0; i < list->count; i++)
-        if (selected_flow(&list->rows[i], &(rec_flow_t){ .peer = out ? flow->dst_ip : flow->src_ip,
-                                                       .local = out ? flow->src_ip : flow->dst_ip,
-                                                       .peer_port = out ? flow->dst_port : flow->src_port,
-                                                       .local_port = out ? flow->src_port : flow->dst_port,
-                                                       .protocol = flow->protocol })) {
+        if (selected_flow(&list->rows[i], &candidate)) {
             index = i;
             break;
         }
@@ -81,14 +144,20 @@ void rec_list_receive(rec_list_t *list, const netflow_flow_t *flow, uint32_t loc
         f.identity = ++list->next_identity;
         f.seen = 1;
     }
-    f.peer = out ? flow->dst_ip : flow->src_ip;
-    f.local = out ? flow->src_ip : flow->dst_ip;
-    f.peer_port = out ? flow->dst_port : flow->src_port;
-    f.local_port = out ? flow->src_port : flow->dst_port;
+    f.peer = candidate.peer;
+    f.local = candidate.local;
+    f.peer_port = candidate.peer_port;
+    f.local_port = candidate.local_port;
+    f.ip_version = candidate.ip_version;
+    if (candidate.ip_version == 6u)
+        for (i = 0; i < 16u; i++) {
+            f.peer_ipv6[i] = candidate.peer_ipv6[i];
+            f.local_ipv6[i] = candidate.local_ipv6[i];
+        }
     f.protocol = flow->protocol;
     f.tcp_flags = flow->tcp_flags;
     f.out_interface = flow->out_interface;
-    f.outgoing = out ? 1u : in ? 2u : 0u;
+    f.direction = candidate.direction;
     add(&f.bytes, flow->bytes);
     add(&f.packets, flow->packets);
     add(&f.hits, 1u);
@@ -124,6 +193,9 @@ void rec_list_receive(rec_list_t *list, const netflow_flow_t *flow, uint32_t loc
 const char *rec_service(const rec_flow_t *f)
 {
     static const char *const names[27] = {"IP", "ICMP", "IGMP", "TCP", "UDP", "GRE", "ESP", "SCTP", "ICMP6"};
+    if (f->ip_version == 6u ? rec_ipv6_youtube(f->peer_ipv6) || rec_ipv6_youtube(f->local_ipv6) :
+        rec_ipv4_youtube(f->peer) || rec_ipv4_youtube(f->local))
+        return "YOUTUBE";
     if (f->protocol == 1u)
         return names[1];
     if (f->protocol == 2u)

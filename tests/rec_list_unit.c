@@ -28,7 +28,7 @@ static void receive(rec_list_t *l, netflow_flow_t f, unsigned count)
 {
     unsigned i;
     for (i = 0; i < count; i++)
-        rec_list_receive(l, &f, 0xC0A8010Eu, 0xFFFFFF00u);
+        rec_list_receive(l, &f);
 }
 
 int main(void)
@@ -45,8 +45,8 @@ int main(void)
     receive(&list, a, 5);
     receive(&list, b, 5);
     CHECK(list.count == 2 && list.rows[0].peer == 0x08080808u && list.rows[1].peer == 0x8EFA48EEu);
-    CHECK(strcmp(rec_service(&list.rows[0]), "DNS") == 0 && list.rows[0].hits == 5 && list.rows[0].outgoing == 1);
-    CHECK(list.rows[1].tcp_flags == 0x12u && strcmp(rec_service(&list.rows[1]), "HTTPS") == 0);
+    CHECK(strcmp(rec_service(&list.rows[0]), "DNS") == 0 && list.rows[0].hits == 5 && list.rows[0].direction == 1);
+    CHECK(list.rows[1].tcp_flags == 0x12u && strcmp(rec_service(&list.rows[1]), "YOUTUBE") == 0);
     CHECK(list.rows[1].peer_port == 443 && list.rows[1].local_port == 51000u && list.rows[1].out_interface == 14u);
     CHECK(list.rows[0].bytes == 320u && list.rows[0].packets == 15u);
     CHECK(list.selected == 0 && list.total_flows == 10 && list.evicted == 0);
@@ -68,7 +68,7 @@ int main(void)
     b.dst_ip = 0xC0A8010Eu;
     receive(&list, a, 1);
     receive(&list, b, 1);
-    CHECK(list.count == 4u && list.rows[1].outgoing == 1u && list.rows[3].outgoing == 2u);
+    CHECK(list.count == 4u && list.rows[1].direction == 1u && list.rows[3].direction == 2u);
     CHECK(list.rows[3].local_port == 53u && list.rows[3].peer_port == 51000u);
     for (i = 0; i < REC_CAPACITY * 2u; i++) {
         if (i != 2u && i != 0u && i != 1u)

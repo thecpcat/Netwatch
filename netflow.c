@@ -257,18 +257,33 @@ static void emit_v9(netflow_t *c, const uint8_t *p, uint32_t n, uint16_t version
         for (i = 0; i < count; i++) {
             const uint8_t *r = p + at + 4u + i * width;
             uint32_t k, off = 0u, mask = 0u;
+            uint8_t family = 0;
             netflow_flow_t f;
             memset(&f, 0, sizeof f);
             f.version = (uint8_t)version;
             for (k = 0; k < t->field_count; k++) {
                 uint32_t v = field_u32(r + off, t->fields[k].length);
                 uint16_t type = t->fields[k].type;
-                if (type == NETFLOW_FIELD_IPV4_SRC_ADDR) {
+                if (type == NETFLOW_FIELD_IPV4_SRC_ADDR && t->fields[k].length == 4u) {
                     f.src_ip = v;
                     mask |= 1u;
-                } else if (type == NETFLOW_FIELD_IPV4_DST_ADDR) {
+                    family |= 1u;
+                } else if (type == NETFLOW_FIELD_IPV4_DST_ADDR && t->fields[k].length == 4u) {
                     f.dst_ip = v;
                     mask |= 2u;
+                    family |= 1u;
+                } else if (type == NETFLOW_FIELD_IPV6_SRC_ADDR && t->fields[k].length == 16u) {
+                    uint32_t j;
+                    for (j = 0; j < 16u; j++)
+                        f.src_ipv6[j] = r[off + j];
+                    mask |= 1u;
+                    family |= 2u;
+                } else if (type == NETFLOW_FIELD_IPV6_DST_ADDR && t->fields[k].length == 16u) {
+                    uint32_t j;
+                    for (j = 0; j < 16u; j++)
+                        f.dst_ipv6[j] = r[off + j];
+                    mask |= 2u;
+                    family |= 2u;
                 } else if (type == NETFLOW_FIELD_L4_SRC_PORT) {
                     f.src_port = (uint16_t)v;
                     mask |= 4u;
@@ -290,7 +305,9 @@ static void emit_v9(netflow_t *c, const uint8_t *p, uint32_t n, uint16_t version
                     f.out_interface = (uint16_t)v;
                 off += t->fields[k].length;
             }
-            if ((mask & 67u) == 67u && (mask & 60u))
+            f.ip_version = family == 2u ? 6u : 4u;
+            if (((family == 1u || family == 2u) && (mask & 3u) == 3u) &&
+                (mask & 67u) == 67u && (mask & 60u))
                 c->flow_handler(&f, c->flow_ctx);
         }
 next:
@@ -320,6 +337,7 @@ static void emit_records(netflow_t *c, const uint8_t *p, uint32_t n, uint16_t ve
         f.src_port = u16be(r + 34u);
         f.protocol = r[38u];
         f.tcp_flags = r[37u];
+        f.ip_version = 4u;
         f.version = (uint8_t)version;
         c->flow_handler(&f, c->flow_ctx);
     }

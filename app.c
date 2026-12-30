@@ -306,13 +306,10 @@ static uint8_t rec_redraw;
 
 static void netwatch_on_flow(const netflow_flow_t *flow, void *ctx)
 {
-    uint32_t ip = plat_wifi_ip();
-    uint32_t mask = netflow_ip ? netflow_ip->netmask : 0u;
     (void)ctx;
-    if (!ip || !netflow_ip)
+    if (!netflow_ip)
         return;
-    ip = ip >> 24 | (ip >> 8 & 0xFF00u) | (ip << 8 & 0xFF0000u) | ip << 24;
-    rec_list_receive(&rec_flows, flow, ip, mask);
+    rec_list_receive(&rec_flows, flow);
     rec_redraw = 1;
 }
 #ifdef PLAT_HOST
@@ -536,7 +533,7 @@ int app_host_cmd(const char *what, const char *a, const char *b, const char *c, 
             f.dst_port = 443u;
             f.protocol = 6u;
             f.version = 9u;
-            rec_list_receive(&rec_flows, &f, 0xC0A8010Eu, 0xFFFFFF00u);
+            rec_list_receive(&rec_flows, &f);
         }
         return 1;
     }
@@ -2483,6 +2480,77 @@ static void ipv4_text(uint32_t ip, char *s)
     }
 }
 
+static uint16_t ipv6_word(const uint8_t *ip, uint8_t index)
+{
+    return (uint16_t)((uint16_t)ip[2u * index] << 8 | ip[2u * index + 1u]);
+}
+
+static void ipv6_text(const uint8_t *ip, char *s)
+{
+    static const char hex[] = "0123456789ABCDEF";
+    uint8_t i = 0, best = 8, longest = 0;
+    s[0] = 0;
+    while (i < 8u) {
+        uint8_t start;
+        if (ipv6_word(ip, i)) {
+            i++;
+            continue;
+        }
+        start = i;
+        while (i < 8u && !ipv6_word(ip, i))
+            i++;
+        if (i - start > longest) {
+            best = start;
+            longest = (uint8_t)(i - start);
+        }
+    }
+    for (i = 0; i < 8u; i++) {
+        char word[5];
+        uint8_t first = 0, n = 0;
+        uint16_t value = ipv6_word(ip, i);
+        if (i == best) {
+            text_cat(s, "::");
+            i = (uint8_t)(i + longest - 1u);
+            continue;
+        }
+        if (i && i != best + longest)
+            text_cat(s, ":");
+        while (first < 3u && !(value & (uint16_t)(0xF000u >> (4u * first))))
+            first++;
+        while (first < 4u)
+            word[n++] = hex[value >> (4u * (3u - first++)) & 15u];
+        word[n] = 0;
+        text_cat(s, word);
+    }
+}
+
+static void peer_text(const rec_flow_t *f, char *s)
+{
+    if (f->ip_version != 6u) {
+        ipv4_text(f->peer, s);
+        return;
+    }
+    ipv6_text(f->peer_ipv6, s);
+    if (text_w(&FONT_S, s) > 144) {
+        char last[5];
+        uint8_t i, start = 0, n = 0;
+        for (i = 0; s[i]; i++) {
+            if (s[i] == ':')
+                start = (uint8_t)(i + 1u);
+        }
+        while (n < 4u && s[start + n]) {
+            last[n] = s[start + n];
+            n++;
+        }
+        last[n] = 0;
+        for (i = 0; i < 4u && s[i] != ':'; i++)
+            ;
+        s[i] = 0;
+        text_cat(s, ":...:");
+        text_cat(s, last);
+    }
+}
+
 static void draw_network(void)
 {
     uint32_t i, view = rec_flows.top;
@@ -2505,10 +2573,11 @@ static void draw_network(void)
             cv_rect(4, y - 2, 231, 18, RGB(12, 32, 45));
         int_text((int32_t)view + (int32_t)i + 1, num);
         cv_text(7, y, &FONT_T, num, RGB(150, 140, 170));
-        text[0] = f->outgoing == 1u ? '>' : f->outgoing == 2u ? '<' : '?';
+        static const char directions[] = "LOIX";
+        text[0] = directions[f->direction];
         text[1] = 0;
         cv_text(23, y, &FONT_S, text, color);
-        ipv4_text(f->peer, text);
+        peer_text(f, text);
         cv_text(35, y, &FONT_S, text, color);
         uint32_text(f->hits, num);
         cv_text(231 - text_w(&FONT_S, num), y, &FONT_S, num, color);
@@ -2527,11 +2596,15 @@ static void draw_network(void)
     cv_begin(240, 32, C_BLACK);
     if (rec_flows.count) {
         const rec_flow_t *f = &rec_flows.rows[rec_flows.selected];
-        char flags[3];
+        char flags[3], direction[2];
         static const char hex[] = "0123456789ABCDEF";
         text[0] = 0;
         text_cat(text, rec_service(f));
-        text_cat(text, f->outgoing == 1u ? " OUT :" : f->outgoing == 2u ? " IN :" : " ? :");
+        text_cat(text, " D");
+        direction[0] = "LOIX"[f->direction];
+        direction[1] = 0;
+        text_cat(text, direction);
+        text_cat(text, ":");
         int_text(f->peer_port, num);
         text_cat(text, num);
         cv_text(7, 2, &FONT_S, text, C_AMBER);
@@ -2912,11 +2985,11 @@ int app_expect(const char *what, int *got)
         *got = zone_at(&MACROS[what[4] - '1'], KM[what[4] - '1']);
     else if (!strcmp(what, "rec_count"))
         *got = (int)rec_flows.count;
-    else if (!strncmp(what, "rec_d", 5) && what[5] >= '0' && what[5] <= '2' && !what[6]) {
+    else if (!strncmp(what, "rec_d", 5) && what[5] >= '0' && what[5] <= '3' && !what[6]) {
         uint8_t direction = (uint8_t)(what[5] - '0');
         uint32_t i, n = 0;
         for (i = 0; i < rec_flows.count; i++)
-            n += rec_flows.rows[i].outgoing == direction;
+            n += rec_flows.rows[i].direction == direction;
         *got = (int)n;
     }
     else if (!strcmp(what, "rec_total"))

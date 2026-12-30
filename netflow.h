@@ -20,6 +20,8 @@
 #define NETFLOW_FIELD_OUTPUT_SNMP 10u
 #define NETFLOW_FIELD_L4_DST_PORT 11u
 #define NETFLOW_FIELD_IPV4_DST_ADDR 12u
+#define NETFLOW_FIELD_IPV6_SRC_ADDR 27u
+#define NETFLOW_FIELD_IPV6_DST_ADDR 28u
 
 typedef enum {
     NETFLOW_RX_SUPPORTED = 0,
@@ -74,12 +76,15 @@ typedef struct {
     uint32_t dst_ip;
     uint32_t bytes;
     uint32_t packets;
+    uint8_t src_ipv6[16];
+    uint8_t dst_ipv6[16];
     uint16_t src_port;
     uint16_t dst_port;
     uint16_t out_interface;
     uint8_t protocol;
     uint8_t tcp_flags;
     uint8_t version;
+    uint8_t ip_version;
 } netflow_flow_t;
 
 typedef void (*netflow_flow_handler_t)(const netflow_flow_t *flow, void *ctx);
