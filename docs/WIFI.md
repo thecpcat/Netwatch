@@ -362,3 +362,41 @@ Post-traffic readback still reported `connected Portal`, `lost=0`, `reason=0`, `
 ## Licensing
 
 OFFWORLD and fm1-base retain their MPL-2.0 attribution and notices. Their upstream repositories and credits remain in the project documentation. Netwatch changes follow those notices; no third-party license or attribution is removed.
+
+## One-minute home-network NetFlow v9 scenario
+
+`tools/netwatch_home_netflow.py` creates a sparse, deterministic minute of synthetic home telemetry for FM-1. It only sends NetFlow v9 to the explicitly supplied IPv4 address on UDP/2055. It performs no web access, actual downloading, DNS queries or ICMP echo. Service names remain in the operator's JSON labels; the wire format contains endpoints, protocol, ports, counters and synthetic times, not website identification.
+
+Default seed 42 produces 74 records in 18 datagrams over 60 seconds: HTTPS page groups, Gmail HTTPS/IMAP/SMTP, YouTube and Instagram media over QUIC, a large download, four BitTorrent peers plus DHT/tracker, four ICMP flows, DNS, NTP, DHCP, mDNS, SSDP, IGMP and local device samples. External invented peers use documentation addresses. Template 256 repeats after twenty seconds at the first eligible export; the first packet also declares options template 257 without an unsupported data record.
+
+```sh
+# Preview without opening a socket:
+python3 tools/netwatch_home_netflow.py --dry-run
+
+# Check the current DHCP address before each directed run:
+fm1-base/tools/fm1_remote.py wifi status
+
+# The only command that opens the sending socket:
+python3 tools/netwatch_home_netflow.py --host 192.168.1.13
+
+# Save or replay the exact packet bytes without application traffic:
+python3 tools/netwatch_home_netflow.py --dump build/home_scenario.json
+python3 tools/netwatch_home_netflow.py --host FM1_IPV4_ADDRESS --replay tests/home_netflow_v9.json
+
+# Compress the schedule, not the byte/timestamp fields:
+python3 tools/netwatch_home_netflow.py --host FM1_IPV4_ADDRESS --speed 60 --duration 1
+
+# Regenerate the committed artifacts and test the full simulated Wi-Fi path:
+python3 tools/netwatch_home_netflow.py --dump tests/home_netflow_v9.json --script tests/home_netflow.txt
+python3 -m unittest discover -s tests -p 'test_home_netflow.py' -v
+X0X_FONTSET=terminus python3 fm1-base/tools/build.py . --host
+build/host/netwatch_host tests/home_netflow.txt tests/out/
+```
+
+A host address is mandatory for socket creation. `--duration` defaults to 60 seconds with a safety limit of ten minutes. At speed 60 use duration 1 to finish in one second. Replay checks the synthetic schema, payload bounds, order, sequence, protocol port and record declarations before transmission. UDP has no acknowledgement or retransmission here; successful `sendto()` alone does not prove FM-1 received it.
+
+`tests/home_netflow.txt` joins the simulated WPA2/DHCP network, enables capture by entering REC and uses `air_udp_hex`, preserving the normal UDP receiver path. FlowSets are split into individual records solely to fit the host's 255-character token limit. The real exports are at most 440 bytes and need no such splitting. Shared host statistics include six malformed/dropped packets created by simulated radio teardown; the isolated test calls the firmware `netflow.c` parser with all 18 exported packets and reports zero malformed, truncated, unknown-template or dropped packets.
+
+On the actual FM-1, connected to `Portal` at current address `192.168.1.13`, the successful transmission lasted 60.10 seconds. A read-only USB-MIDI `F0 7D 4E 46 01 F7` query confirmed 18 received, 18 parsed v9 packets, 74 v9 flow records, three templates and zero malformed, truncated or dropped packets. The firmware identity remained `FM-1_57600`. No reflash or configuration change was needed. A preliminary send went to the stale `.14` and was not counted as device success. Complete logs are under ignored `build/home_netflow/`.
+
+For later collection checks, use the documented `tools/fm1_netflow.py query` path with an available MIDI backend. This simulation requires no firmware change and does not implement REC sorting or Knob1 yet.
