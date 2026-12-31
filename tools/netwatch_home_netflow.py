@@ -175,7 +175,7 @@ def options_flowsets():
 
 def datagram(sequence, when, payload, epoch=1800000000):
     milliseconds = TICK_MS + round(when * 1000)
-    return HEADER.pack(9, payload[0], epoch, milliseconds, sequence, SOURCE_ID) + payload[1]
+    return HEADER.pack(9, payload[0], milliseconds, epoch + int(when), sequence, SOURCE_ID) + payload[1]
 
 
 def build_packet(at, flows, sequence=0, templates=False, options=False, epoch=1800000000):
@@ -184,6 +184,7 @@ def build_packet(at, flows, sequence=0, templates=False, options=False, epoch=18
         sets.append(template_flowset())
     if options:
         sets.extend(options_flowsets())
+    count = len(sets) + len(flows)  # Each template set above has exactly one definition.
     if flows:
         encoded = []
         for flow in flows:
@@ -195,7 +196,7 @@ def build_packet(at, flows, sequence=0, templates=False, options=False, epoch=18
                                        max(0, TICK_MS + round(flow.at * 1000) - round(flow.duration * 1000)),
                                        last, last, 0, 1))
         sets.append(flowset(256, b"".join(encoded)))
-    return datagram(sequence, at, (len(sets), b"".join(sets)), epoch)
+    return datagram(sequence, at, (count, b"".join(sets)), epoch)
 
 
 def scenario(seed=42, epoch=1800000000):
@@ -246,7 +247,7 @@ def host_commands(document):
             if identifier in (0, 1):
                 templates.append(set_bytes)
             elif identifier == 256:
-                for offset in range(4, length, RECORD.size):
+                for offset in range(4, length - RECORD.size + 1, RECORD.size):
                     records.append(payload[offset:offset + RECORD.size])
             payload = payload[length:]
         if templates:
@@ -306,14 +307,16 @@ def load_replay(path):
         body = bytes.fromhex(packet["hex"])
         if len(body) < HEADER.size or packet["size"] != len(body) or len(body) > MAX_DATAGRAM:
             raise ValueError("manifest packet size is invalid")
-        version, count, unix, _, stored_sequence, source = HEADER.unpack_from(body)
-        if version != 9 or stored_sequence != sequence or packet["sequence"] != sequence or source != document["source_id"] or unix != document["epoch"]:
+        version, count, uptime, unix, stored_sequence, source = HEADER.unpack_from(body)
+        if (version != 9 or stored_sequence != sequence or packet["sequence"] != sequence or
+                source != document["source_id"] or unix != document["epoch"] + int(packet["at"]) or
+                uptime != TICK_MS + round(packet["at"] * 1000)):
             raise ValueError("manifest packet header is invalid")
         if packet["size"] != len(body) or not 20 < len(body) <= MAX_DATAGRAM or not 0 <= packet["at"] < document["duration"] or packet["at"] < previous:
             raise ValueError("manifest packet size or ordering is invalid")
         payload = body[20:]
         records = 0
-        sets = 0
+        definitions = 0
         while payload:
             if len(payload) < 4:
                 raise ValueError("truncated manifest flowset")
@@ -323,18 +326,18 @@ def load_replay(path):
             if identifier not in (0, 1, 256):
                 raise ValueError("unsupported flowset in the replay")
             if identifier == 256:
-                if (length - 4) % RECORD.size > 3:
+                if length < 4 + RECORD.size or (length - 4) % RECORD.size > 3:
                     raise ValueError("manifest record length is invalid")
                 records += (length - 4) // RECORD.size
-            if identifier == 0 and (length - 4) % 4 > 3:
-                raise ValueError("manifest template length is invalid")
-            if identifier == 1 and (length - 4) % 8 > 3:
-                raise ValueError("manifest options length is invalid")
+            else:
+                expected = template_flowset() if identifier == 0 else options_flowsets()[0]
+                if payload[:length] != expected:
+                    raise ValueError("manifest template does not match the exporter")
+                definitions += 1
             payload = payload[length:]
-            sets += 1
-        if records != len(packet["services"]) or count != sets:
+        if records != len(packet["services"]) or count != records + definitions:
             raise ValueError("manifest flow counts do not match")
-        if sets == 0:
+        if not count:
             raise ValueError("manifest contains no flowsets")
         previous = packet["at"]
         total_records += records
@@ -364,11 +367,11 @@ def main(argv=None):
     if args.script:
         args.script.parent.mkdir(parents=True, exist_ok=True)
         checks = [
-            "expect netflow_packets 83", "expect netflow_parsed_packets 77",
+            "expect netflow_packets 77", "expect netflow_parsed_packets 77",
             "expect netflow_flow_records 74", "expect netflow_v9_records 74",
             "expect netflow_templates 3", "expect netflow_options 1",
-            "expect netflow_unknown_templates 0", "expect netflow_dropped 6",
-            "expect netflow_malformed 6", "expect netflow_truncated 0",
+            "expect netflow_unknown_templates 0", "expect netflow_dropped 0",
+            "expect netflow_malformed 0", "expect netflow_truncated 0",
         ]
         args.script.write_text("\n".join([*host_commands(document), *checks]) + "\n", encoding="ascii")
     if args.dump or args.dry_run:

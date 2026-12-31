@@ -1,13 +1,14 @@
 # SPDX-License-Identifier: MPL-2.0
 # Copyright (C) 2026 Netwatch contributors
 import ctypes
+import struct
 import subprocess
 import tempfile
 import unittest
 import unittest.mock
 from pathlib import Path
 
-from tools import netwatch_home_netflow as home
+from tools import fm1_netflow, netwatch_home_netflow as home
 
 
 class Stats(ctypes.Structure):
@@ -76,6 +77,39 @@ class HomeNetFlowTests(unittest.TestCase):
         cls.parser.netflow_datagram.restype = ctypes.c_int
         cls.parser.netflow_stats.argtypes = [ctypes.c_void_p]
         cls.parser.netflow_stats.restype = ctypes.POINTER(Stats)
+
+    def test_wire_headers_and_record_boundaries(self):
+        document = home.scenario()
+        # Independent RFC 3954 header checks, without invoking the C parser.
+        for packet in document["packets"]:
+            data = bytes.fromhex(packet["hex"])
+            version, count, uptime, unix = struct.unpack_from(">HHII", data)
+            expected = len(packet["services"])
+            offset = 20
+            while offset < len(data):
+                kind, length = struct.unpack_from(">HH", data, offset)
+                self.assertGreaterEqual(length, 4)
+                expected += kind in (0, 1)  # One definition per template set here.
+                offset += length
+            self.assertEqual(offset, len(data))
+            self.assertEqual((version, count), (9, expected))
+            self.assertEqual(uptime, 900000 + round(packet["at"] * 1000))
+            self.assertEqual(unix, document["epoch"] + int(packet["at"]))
+        self.assertEqual(struct.unpack_from(">H", fm1_netflow.v9_data(), 2)[0], 3)
+
+    def test_replay_rejects_wrong_header(self):
+        document = home.scenario()
+        for offset in (3, 7, 11):
+            manifest = Path(self.temp.name) / "wrong-header.json"
+            packet = document["packets"][0]
+            data = bytearray.fromhex(packet["hex"])
+            data[offset] ^= 1
+            packet["hex"] = data.hex()
+            manifest.write_text(home.json.dumps(document))
+            with self.assertRaises(ValueError):
+                home.load_replay(manifest)
+            data[offset] ^= 1
+            packet["hex"] = data.hex()
 
     def test_default_scenario_is_varied_and_bounded(self):
         document = home.scenario()
@@ -171,12 +205,8 @@ class HomeNetFlowTests(unittest.TestCase):
             self.assertLess(len(words[0]), 32)
             for word in words[1:3]:
                 self.assertLess(len(word), 256)
-        for command in ("expect netflow_packets 78", "expect netflow_parsed_packets 78",
-                        "expect netflow_flow_records 74", "expect netflow_v9_records 74",
-                        "expect netflow_templates 3", "expect netflow_options 1",
-                        "expect netflow_unknown_templates 0", "expect netflow_dropped 0",
-                        "expect netflow_malformed 0", "expect netflow_truncated 0"):
-            commands.append(command)
+        injections = [line for line in commands if line.startswith("air_udp_hex ")]
+        self.assertEqual(len(injections), 77)  # 3 template packets, 74 data packets, no padding-only packets
         self.assertTrue(any(command.startswith("wifi_net ") for command in commands))
 
 

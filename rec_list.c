@@ -117,66 +117,54 @@ void rec_list_scroll(rec_list_t *list, int32_t delta)
 void rec_list_receive(rec_list_t *list, const netflow_flow_t *flow)
 {
     uint32_t i, index = list->count;
-    rec_flow_t candidate, f;
-    normalized_flow(&candidate, flow);
+    rec_flow_t f;
+    normalized_flow(&f, flow);
     for (i = 0; i < list->count; i++)
-        if (selected_flow(&list->rows[i], &candidate)) {
+        if (selected_flow(&list->rows[i], &f)) {
             index = i;
             break;
         }
-    if (index == REC_CAPACITY) {
-        uint32_t old = 0;
-        for (i = 1; i < list->count; i++)
-            if (list->rows[i].seen < list->rows[old].seen ||
-                (list->rows[i].seen == list->rows[old].seen && list->rows[i].identity < list->rows[old].identity))
-                old = i;
-        index = old;
-        add(&list->evicted, 1u);
-    }
-    if (index == list->count)
-        list->count++;
-    memset(&f, 0, sizeof f);
-    if (index < list->count && list->rows[index].identity) {
-        f = list->rows[index];
-        if (f.seen < UINT32_MAX)
-            f.seen++;
+    if (index < list->count) {
+        const rec_flow_t *prev = &list->rows[index];
+        f.identity = prev->identity;
+        f.seen = prev->seen;
+        f.hits = prev->hits;
+        f.bytes = prev->bytes;
+        f.packets = prev->packets;
     } else {
-        f.identity = ++list->next_identity;
-        f.seen = 1;
-    }
-    f.peer = candidate.peer;
-    f.local = candidate.local;
-    f.peer_port = candidate.peer_port;
-    f.local_port = candidate.local_port;
-    f.ip_version = candidate.ip_version;
-    if (candidate.ip_version == 6u)
-        for (i = 0; i < 16u; i++) {
-            f.peer_ipv6[i] = candidate.peer_ipv6[i];
-            f.local_ipv6[i] = candidate.local_ipv6[i];
+        if (index == REC_CAPACITY) {
+            /* Sorted by hits, oldest first on ties: evict the first minimum. */
+            uint32_t old = index - 1u;
+            while (old && list->rows[old - 1u].hits == list->rows[old].hits)
+                old--;
+            for (i = old; i + 1u < index; i++)
+                list->rows[i] = list->rows[i + 1u];
+            index--;
+            add(&list->evicted, 1u);
+        } else {
+            list->count++;
         }
-    f.protocol = flow->protocol;
+        f.identity = ++list->next_identity;
+    }
+    add(&f.seen, 1u);
     f.tcp_flags = flow->tcp_flags;
     f.out_interface = flow->out_interface;
-    f.direction = candidate.direction;
     add(&f.bytes, flow->bytes);
     add(&f.packets, flow->packets);
     add(&f.hits, 1u);
     add(&list->total_flows, 1u);
-    list->rows[index] = f;
-    while (index && later(&list->rows[index - 1u], &list->rows[index])) {
-        rec_flow_t swap = list->rows[index - 1u];
-        list->rows[index - 1u] = list->rows[index];
-        list->rows[index] = swap;
+    while (index && later(&list->rows[index - 1u], &f)) {
+        list->rows[index] = list->rows[index - 1u];
         index--;
     }
+    list->rows[index] = f;
     if (list->selected_identity) {
         for (i = 0; i < list->count; i++)
             if (list->rows[i].identity == list->selected_identity)
                 break;
         list->selected = i < list->count ? i : index;
     }
-    if (!list->selected_identity)
-        list->selected_identity = list->rows[list->selected].identity;
+    list->selected_identity = list->rows[list->selected].identity;
     if (list->count <= REC_VISIBLE)
         list->top = 0;
     else {

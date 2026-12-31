@@ -75,7 +75,7 @@ static void v9_scope_and_data(void)
     n = v9(p, 1, 1, 10); tlen = flowset(p + n, 0, 2, 0);
     CHECK(netflow_datagram(&c, 0x0A000002u, 9999, p, n + tlen) == NETFLOW_RX_SUPPORTED);
     CHECK(c.stats.template_records == 1 && c.stats.parsed_flow_records == 0);
-    n = v9(p, 1, 2, 10); tlen = flowset(p + n, 256, 2, 3);
+    n = v9(p, 3, 2, 10); tlen = flowset(p + n, 256, 2, 3);
     CHECK(netflow_datagram(&c, 0x0A000002u, 9999, p, n + tlen) == NETFLOW_RX_SUPPORTED);
     CHECK(c.stats.v9_flow_records == 3 && c.stats.parsed_flow_records == 3 && c.stats.last_sequence == 2);
     CHECK(c.stats.source_id == 10);
@@ -84,9 +84,9 @@ static void v9_scope_and_data(void)
     CHECK(netflow_datagram(&c, 0x0A000002u, 9999, p, n + tlen + 3) == NETFLOW_RX_SUPPORTED);
     CHECK(netflow_datagram(&c, 0x0A000002u, 9999, p, n + tlen + 4) == NETFLOW_RX_MALFORMED);
     netflow_init(&c);
-    n = v9(p, 10, 4, 10);
+    n = v9(p, 10, 4, 10); tlen = flowset(p + n, 0, 2, 0);
     CHECK(netflow_datagram(&c, 0x0A000002u, 9999, p, n + tlen) == NETFLOW_RX_TRUNCATED);
-    n = v9(p, 1, 5, 10); tlen = flowset(p + n, 300, 2, 2);
+    n = v9(p, 2, 5, 10); tlen = flowset(p + n, 300, 2, 2);
     CHECK(netflow_datagram(&c, 0x0A000002u, 9999, p, n + tlen) == NETFLOW_RX_DROPPED);
     CHECK(c.stats.unknown_templates == 1 && c.stats.dropped_packets >= 1u);
     n = v9(p, 1, 6, 10); put16(p + n, 1); put16(p + n + 2, 20); memset(p + n + 4, 0, 16);
@@ -114,6 +114,61 @@ static void v9_scope_and_data(void)
         printf("unsupported count=%u\n", c.stats.unsupported_templates);
     CHECK(c.stats.unsupported_templates == 1);
     CHECK(netflow_datagram(&c, 1, 2, p, n + tlen - 1) == NETFLOW_RX_TRUNCATED);
+}
+static void v9_record_count(void)
+{
+    netflow_t c;
+    uint8_t p[128] = {0};
+    uint32_t n = v9(p, 5, 1, 10);
+    netflow_init(&c);
+    /* Two templates in one FlowSet, then three records in the next. */
+    flowset(p + n, 0, 2, 0);
+    memcpy(p + n + 16, p + n + 4, 12);
+    put16(p + n + 16, 257);
+    put16(p + n + 2, 28);
+    n += 28;
+    n += flowset(p + n, 257, 2, 3);
+    put16(p + 2, 2);
+    CHECK(netflow_datagram(&c, 1, 2, p, n) == NETFLOW_RX_MALFORMED);
+    put16(p + 2, 6);
+    CHECK(netflow_datagram(&c, 1, 2, p, n) == NETFLOW_RX_TRUNCATED);
+    CHECK(c.stats.template_records == 0 && !c.templates[0].used && c.stats.parsed_flow_records == 0);
+    put16(p + 2, 5);
+    CHECK(netflow_datagram(&c, 1, 2, p, n) == NETFLOW_RX_SUPPORTED);
+    CHECK(c.stats.template_records == 2 && c.stats.parsed_flow_records == 3);
+}
+static void v9_short_records(void)
+{
+    netflow_t c;
+    uint8_t p[64] = {0};
+    uint32_t n = v9(p, 1, 1, 10);
+    netflow_init(&c);
+    n += flowset(p + n, 0, 1, 0);
+    put16(p + 28, 14); put16(p + 30, 2); /* OUTPUT_SNMP */
+    CHECK(netflow_datagram(&c, 1, 2, p, n) == NETFLOW_RX_SUPPORTED);
+    n = v9(p, 1, 2, 10);
+    put16(p + n, 256); put16(p + n + 2, 8);
+    put16(p + n + 4, 7); put16(p + n + 6, 0);
+    CHECK(netflow_datagram(&c, 1, 2, p, n + 8) == NETFLOW_RX_SUPPORTED);
+    CHECK(c.stats.last_flow_records == 1); /* Two bytes of alignment padding. */
+    put16(p + 2, 2);
+    CHECK(netflow_datagram(&c, 1, 2, p, n + 8) == NETFLOW_RX_SUPPORTED);
+    CHECK(c.stats.last_flow_records == 2); /* A real zero-valued second record. */
+    memcpy(p + n + 8, p + n, 8);
+    put16(p + 2, 3);
+    CHECK(netflow_datagram(&c, 1, 2, p, n + 16) == NETFLOW_RX_SUPPORTED);
+    CHECK(c.stats.last_flow_records == 3);
+    put16(p + 2, 1);
+    CHECK(netflow_datagram(&c, 1, 2, p, n + 16) == NETFLOW_RX_MALFORMED);
+    /* Eight bytes with width three cannot contain just one record and five pad bytes. */
+    n = v9(p, 1, 3, 10);
+    n += flowset(p + n, 0, 1, 0);
+    put16(p + 30, 3);
+    CHECK(netflow_datagram(&c, 1, 2, p, n) == NETFLOW_RX_SUPPORTED);
+    n = v9(p, 1, 4, 10);
+    put16(p + n, 256); put16(p + n + 2, 12);
+    memset(p + n + 4, 0, 8);
+    CHECK(netflow_datagram(&c, 1, 2, p, n + 12) == NETFLOW_RX_MALFORMED);
 }
 static void v9_malformed(void)
 {
@@ -333,7 +388,7 @@ static void test_delayed(void)
     CHECK(c.stats.v9_flow_records == 2);
     CHECK(c.stats.malformed_packets == 0);
     CHECK(c.stats.template_records == 1);
-    n = v9(p, 1, 6, 10);
+    n = v9(p, 2, 6, 10);
     n += data8or16(p + n, 256, 16);
     CHECK(netflow_datagram(&c, 1, 2, p, n) == NETFLOW_RX_SUPPORTED);
     CHECK(c.stats.malformed_packets == 0);
@@ -433,6 +488,8 @@ int main(void)
     v5_all_truncations();
     printf("phase v9\n");
     v9_scope_and_data();
+    v9_record_count();
+    v9_short_records();
     printf("phase malformed\n");
     v9_malformed();
     printf("phase retention\n");

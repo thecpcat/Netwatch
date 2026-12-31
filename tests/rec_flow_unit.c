@@ -19,7 +19,7 @@ static void on_flow(const netflow_flow_t *f, void *ctx)
 }
 int main(void)
 {
-    static const netflow_field_t fields[] = {{8, 4}, {12, 4}, {4, 1}, {7, 2}, {11, 2}, {1, 4}, {2, 4}, {6, 1}, {10, 2}};
+    static const netflow_field_t fields[] = {{8, 4}, {12, 4}, {4, 1}, {7, 2}, {11, 2}, {1, 4}, {2, 4}, {6, 1}, {14, 2}};
     netflow_t c;
     uint8_t p[128] = {0};
     unsigned i;
@@ -28,8 +28,8 @@ int main(void)
     CHECK(c.flow_handler == 0 && c.flow_ctx == 0 && seen == 0);
     netflow_set_flow_handler(&c, on_flow, &seen);
     put16(p, 5); put16(p + 2, 1); put32(p + 24, 0xC0A80164u); put32(p + 28, 0x5DB8D822u);
-    put16(p + 32, 14); put32(p + 40, 0xDEADBEEFu); put32(p + 44, 0xFEDCBA98u);
-    put16(p + 56, 443); put16(p + 58, 51000); p[61] = 0x12; p[62] = 6;
+    put32(p + 32, 0x0a000002u); put16(p + 36, 4); put16(p + 38, 14); put32(p + 40, 0xDEADBEEFu); put32(p + 44, 0xFEDCBA98u);
+    put16(p + 56, 51000); put16(p + 58, 443); p[61] = 0x12; p[62] = 6;
     CHECK(netflow_datagram(&c, 0xC0A80101u, 2055, p, 19) == NETFLOW_RX_TRUNCATED && seen == 0);
     CHECK(netflow_datagram(&c, 0xC0A80101u, 2055, p, 72) == NETFLOW_RX_SUPPORTED && seen == 1);
     CHECK(last.src_ip == 0xC0A80164u && last.dst_ip == 0x5DB8D822u && last.src_port == 51000u && last.dst_port == 443u);
@@ -56,6 +56,14 @@ int main(void)
     CHECK(last.src_ip == 0xC0A80164u && last.dst_ip == 0x8EFA48EEu && last.src_port == 51234u && last.dst_port == 443u);
     CHECK(last.bytes == 123456u && last.packets == 321u && last.out_interface == 7u);
     CHECK(last.protocol == 6 && last.tcp_flags == 0x18u && last.version == 9u);
+    /* Ports alone are not volume counters. Unknown fields preserve the wire width. */
+    for (i = 1; i <= 3; i++) {
+        put16(p + 48, (i & 1u) ? 21 : 1);
+        put16(p + 52, (i & 2u) ? 22 : 2);
+        CHECK(netflow_datagram(&c, 0xC0A80101u, 2055, p, 92) == NETFLOW_RX_SUPPORTED && seen == 2);
+    }
+    put16(p + 48, 1); put16(p + 52, 2);
+    put16(p + 2, 3); /* One template and two records, in two FlowSets. */
     put16(p + 66, 52);
     memcpy(p + 92, p + 68, 24);
     put32(p + 92, 0xC0A80165u);
@@ -69,6 +77,8 @@ int main(void)
     }
     put16(p + 2, 2);
     CHECK(netflow_datagram(&c, 0xC0A80101u, 2055, p, 95) != NETFLOW_RX_SUPPORTED && seen == 4);
+    CHECK(netflow_datagram(&c, 0xC0A80101u, 2055, p, 116) == NETFLOW_RX_MALFORMED && seen == 4);
+    put16(p + 2, 3);
     netflow_set_flow_handler(&c, 0, 0);
     CHECK(netflow_datagram(&c, 0xC0A80101u, 2055, p, 116) == NETFLOW_RX_SUPPORTED && seen == 4);
     printf("netflow_flow_unit: %u checks, %u failures\n", checks, failures);
