@@ -96,6 +96,21 @@ int main(void)
     receive(&list, a, 1);
     CHECK(list.rows[0].hits == UINT32_MAX && list.total_flows == UINT32_MAX && list.rows[0].seen == UINT32_MAX);
     rec_list_init(&list);
+    /* Evict the first of 64 tied entries; the replacement is a fresh row at the end. */
+    for (i = 0; i < REC_CAPACITY; i++)
+        receive(&list, flow(0x01000000u + i, 80u, 100u, 6u), 1);
+    receive(&list, a, 1);
+    CHECK(list.evicted == 1 && list.count == REC_CAPACITY);
+    CHECK(list.rows[0].identity == 2 && list.rows[REC_CAPACITY - 1].peer == a.dst_ip);
+    CHECK(list.selected_identity == REC_CAPACITY + 1 && list.selected == REC_CAPACITY - 1);
+    CHECK(list.rows[list.selected].hits == 1 && list.rows[list.selected].seen == 1);
+    CHECK(list.rows[list.selected].bytes == a.bytes && list.rows[list.selected].packets == a.packets);
+    receive(&list, a, 1);
+    CHECK(list.selected == 0 && list.top == 0 && list.rows[0].hits == 2);
+    receive(&list, c, 1);
+    CHECK(list.selected == 0 && list.selected_identity == list.rows[0].identity);
+    CHECK(list.rows[0].peer == a.dst_ip && list.rows[1].identity == 3);
+    rec_list_init(&list);
     list.next_identity = UINT32_MAX;
     receive(&list, a, 1);
     receive(&list, b, 1);

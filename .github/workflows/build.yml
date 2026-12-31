@@ -1,5 +1,5 @@
 # Builds the firmware (.fwsc, installable on an FM-1) on GitHub's machines, which can reach JieLi's toolchain server.
-# Also runs the host simulator's tests (a failing test does not stop the build).
+# Host, networking and Wi-Fi regressions must pass before packaging.
 # Result: Actions tab > the run > "Artifacts" > netwatch-firmware.
 # On a tag (v0.1, v1.0 ...) the release gets the .fwsc. Every push to main also puts Netwatch in the browser
 # (fm1-base's emulator: the same app compiled to WebAssembly) on GitHub Pages: https://github.com/thecpcat/Netwatch/emu/
@@ -33,15 +33,11 @@ jobs:
           sudo apt-get install -y -q libtinfo5 libncurses5 xz-utils
           pip install -q Pillow fonttools
 
-      - name: Host simulator tests
-        continue-on-error: true      # a failing test is shown in the log but does not stop the firmware build
-        run: |
-          python3 fm1-base/tools/build.py . --host
-          build/host/netwatch_host tests/basic.txt build/host
-          build/host/netwatch_host tests/split.txt build/host
-          build/host/netwatch_host tests/glide.txt build/host
-          build/host/netwatch_host tests/world.txt build/host
-          build/host/netwatch_host tests/midi.txt build/host
+      - name: Netwatch unit tests, raw NetFlow replay and simulator scenarios
+        run: sh tests/run_host.sh
+
+      - name: Wi-Fi platform tests (including DHCP renewal)
+        run: sh fm1-base/tests/wifi/run.sh
 
       - name: JieLi toolchain
         run: fm1-base/tools/get_toolchain.sh "$HOME/.jieli"

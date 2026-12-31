@@ -97,7 +97,7 @@ int main(int argc, char **argv)
             fclose(input);
             return 2;
         }
-        CHECK(netflow_datagram_at(&parser, 0xC0A80101u, 50000, packet, n, (uint64_t)count * 3200u) >= 0);
+        CHECK(netflow_datagram_at(&parser, 0xC0A80101u, 50000, packet, n, (uint64_t)count * 3200u) == NETFLOW_RX_SUPPORTED);
         count++;
     }
     CHECK(!ferror(input) && feof(input));

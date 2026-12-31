@@ -27,7 +27,7 @@ def v9_template():
 
 def v9_data():
     data = bytearray(60)
-    struct.pack_into(">HHIIIIHH", data, 0, 9, 1, 3, 1000, 2, 0, 256, 40)
+    struct.pack_into(">HHIIIIHH", data, 0, 9, 3, 3, 1000, 2, 0, 256, 40)
     struct.pack_into(">III", data, 24, 100, 9000, 64)
     struct.pack_into(">III", data, 36, 10, 8080, 32)
     struct.pack_into(">III", data, 48, 1, 443, 16)
